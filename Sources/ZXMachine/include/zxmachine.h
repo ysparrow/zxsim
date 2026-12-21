@@ -59,8 +59,11 @@ void   zx_machine_set_audio_rate(ZXMachine *m, int sample_rate);
 size_t zx_machine_audio_read(ZXMachine *m, float *out, size_t max);
 void   zx_machine_set_tape_sound(ZXMachine *m, int on);
 
-/* Media. Dispatch by extension: tap/tzx/wav -> tape (inserted, stopped),
- * trd/scl -> Beta disk drive A, sna/z80 -> snapshot. Returns 1 on success. */
+/* Media. Dispatch by extension (case-insensitive): tap/tzx/wav -> tape
+ * (inserted, stopped), trd/scl -> Beta disk drive A (and, with auto-TR-DOS,
+ * a reset into TR-DOS), sna/z80 -> snapshot (48K only), zip -> the best
+ * supported file inside (tzx > tap > trd > scl > z80 > sna > wav).
+ * Returns 1 on success; err may hold a warning even on success. */
 int  zx_machine_load_file(ZXMachine *m, const uint8_t *data, size_t len,
                           const char *filename, char *err, size_t errlen);
 ZXTape *zx_machine_tape(ZXMachine *m);   /* NULL if none */
@@ -70,6 +73,35 @@ void zx_machine_eject_tape(ZXMachine *m);
 void zx_machine_set_fast_load(ZXMachine *m, int on);
 /* Start the tape automatically when the ROM LOAD routine runs (default on). */
 void zx_machine_set_auto_tape(ZXMachine *m, int on);
+
+
+/* ---- additions (the calls above keep their signatures) ------------------- */
+struct Z80;
+
+/* Reset with the TR-DOS ROM paged in (Beta 128 "magic" boot). Without a TR-DOS
+ * ROM it is a plain reset. */
+void zx_machine_reset_trdos(ZXMachine *m);
+int  zx_machine_has_trdos(const ZXMachine *m);
+int  zx_machine_trdos_paged(const ZXMachine *m);
+/* Reset into TR-DOS automatically when a disk is inserted with
+ * zx_machine_load_file (default on). */
+void zx_machine_set_auto_trdos(ZXMachine *m, int on);
+/* Kempston on port 0x1F (A5 low decode), default on. */
+void zx_machine_set_kempston_enabled(ZXMachine *m, int on);
+/* ULA "issue 3" (default) or issue 2 EAR behaviour. */
+void zx_machine_set_issue3(ZXMachine *m, int on);
+
+/* Save a .z80 v3 snapshot. Returns the size needed; writes only if cap is
+ * large enough (call with out=NULL to query the size). */
+size_t zx_machine_save_z80(ZXMachine *m, uint8_t *out, size_t cap);
+
+/* Debug / test access. */
+uint8_t zx_machine_peek(const ZXMachine *m, uint16_t addr);   /* as the CPU sees it */
+void    zx_machine_poke(ZXMachine *m, uint16_t addr, uint8_t value);
+struct Z80 *zx_machine_cpu(ZXMachine *m);
+uint16_t zx_machine_pc(const ZXMachine *m);
+uint32_t zx_machine_frame_tstate(const ZXMachine *m);   /* T-state inside the frame */
+uint8_t zx_machine_border(const ZXMachine *m);
 
 #ifdef __cplusplus
 }

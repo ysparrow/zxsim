@@ -24,6 +24,9 @@ let package = Package(
                           path: "Sources/ZXSim",
                           resources: [.copy("Resources")]),
 
+        // Headless runner: screenshots, key typing, screen text, WAV (for verification).
+        .executableTarget(name: "zxrun", dependencies: ["ZXMachine"], path: "Sources/zxrun"),
+
         .testTarget(name: "ZXSimTests", dependencies: ["ZXSim"], path: "Tests/ZXSimTests"),
         .testTarget(name: "Z80Tests", dependencies: ["Z80"], path: "Tests/Z80Tests", exclude: ["Resources"]),
         .testTarget(name: "ZXTapeTests", dependencies: ["ZXTape"], path: "Tests/ZXTapeTests"),

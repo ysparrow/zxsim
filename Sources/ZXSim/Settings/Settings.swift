@@ -111,6 +111,27 @@ struct AppPrefs: Codable, Equatable, Sendable {
     var tapeSound = false
     var muted = false
     var joystick: JoystickMode = .keyboard
+    /// Screen glare: bloom haze plus brightness-dependent beam widening
+    /// (halation). Off gives clean edges around high-contrast objects.
+    var glare = true
+
+    init() {}
+
+    /// Decodes field by field so prefs saved by older versions (missing keys) still load.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppPrefs()
+        windowScale = try c.decodeIfPresent(Int.self, forKey: .windowScale) ?? d.windowScale
+        aspectCorrection = try c.decodeIfPresent(Bool.self, forKey: .aspectCorrection) ?? d.aspectCorrection
+        frameBlending = try c.decodeIfPresent(Bool.self, forKey: .frameBlending) ?? d.frameBlending
+        showStatus = try c.decodeIfPresent(Bool.self, forKey: .showStatus) ?? d.showStatus
+        fastLoad = try c.decodeIfPresent(Bool.self, forKey: .fastLoad) ?? d.fastLoad
+        autoTape = try c.decodeIfPresent(Bool.self, forKey: .autoTape) ?? d.autoTape
+        tapeSound = try c.decodeIfPresent(Bool.self, forKey: .tapeSound) ?? d.tapeSound
+        muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? d.muted
+        joystick = try c.decodeIfPresent(JoystickMode.self, forKey: .joystick) ?? d.joystick
+        glare = try c.decodeIfPresent(Bool.self, forKey: .glare) ?? d.glare
+    }
 }
 
 enum Persist {

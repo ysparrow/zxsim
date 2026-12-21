@@ -14,6 +14,9 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     var settings = CRTSettings() { didSet { if settings.palette != oldValue.palette { paletteCache = nil } } }
     var frameBlending = true
+    /// Screen glare (bloom + brightness-dependent beam widening). See AppPrefs.glare.
+    var glare = true
+    private var bloomOn: Bool { glare && settings.bloom > 0.001 }
     var aspectCorrection = true
     private(set) var crtAvailable = false
     private(set) var shaderStatus = "not compiled"
@@ -172,11 +175,11 @@ final class Renderer: NSObject, MTKViewDelegate {
             s.palEnabled ? 1 : 0, sigma(s.chromaBandwidthMHz), sigma(s.lumaBandwidthMHz), s.delayLine,
             firstFrame ? 0 : s.phosphorDecay, s.crtGamma, s.saturation, s.brightness,
             s.scanlines, s.beamMin, s.beamMax, s.hSpot,
-            Float(s.maskType.rawValue), s.maskStrength, s.maskScale, s.bloom,
+            Float(s.maskType.rawValue), s.maskStrength, s.maskScale, glare ? s.bloom : 0,
             s.curvature, s.corner, s.vignette, s.noise,
             s.jitter, s.hum, Float(CACurrentMediaTime() - startTime), alpha,
             rect.x, rect.y, rect.z, rect.w,
-            s.bloomRadius, Float(W), Float(H), 0,
+            s.bloomRadius, Float(W), Float(H), glare ? 1 : 0,
         ]
     }
 
@@ -291,7 +294,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             enc.setFragmentBytes(u, length: u.count * 4, index: 0)
         }
         var bloomTex: MTLTexture = blackTex
-        if settings.bloom > 0.001 {
+        if bloomOn {
             let step = settings.bloomRadius
             let hx = SIMD4<Float>(step / Float(W), 0, 1 / Float(bloomA.width), 1 / Float(bloomA.height))
             let vy = SIMD4<Float>(0, step / Float(H), 1 / Float(bloomB.width), 1 / Float(bloomB.height))
@@ -321,7 +324,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         if useCRT, let displayPipe {
             let u = makeUniforms(rect: rect, alpha: 1, firstFrame: false)
             var bloomTex: MTLTexture = blackTex
-            if settings.bloom > 0.001 { bloomTex = bloomB }
+            if bloomOn { bloomTex = bloomB }
             encode(cb, target: t, pipe: displayPipe, textures: [blendTex, bloomTex]) { enc in
                 enc.setFragmentBytes(u, length: u.count * 4, index: 0)
             }

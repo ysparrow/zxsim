@@ -136,8 +136,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             disp.append(item(p.title, #selector(setPreset(_:)), String(i + 5), [.command, .option], tag: i))
         }
         disp += [.separator(), item("Settings…", #selector(showSettings)), .separator()]
-        for n in 1...4 { disp.append(item("Window Size \(n)x", #selector(setScale(_:)), String(n), [.command], tag: n)) }
+        for n in 1...6 { disp.append(item("Window Size \(n)x", #selector(setScale(_:)), String(n), [.command], tag: n)) }
         disp += [item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]), .separator(),
+                 item("Screen Glare", #selector(toggleGlare), "g", [.command]),
                  item("Aspect Correction (PAL pixel shape)", #selector(toggleAspect)),
                  item("Blend Frames to Display Rate", #selector(toggleBlend)),
                  item("Show Status Overlay", #selector(toggleStatus))]
@@ -191,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(toggleAspect): check(model.prefs.aspectCorrection)
         case #selector(toggleBlend): check(model.prefs.frameBlending)
         case #selector(toggleStatus): check(model.prefs.showStatus)
+        case #selector(toggleGlare): check(model.prefs.glare)
         case #selector(ejectTape), #selector(tapeRewind): return s.tapePresent
         case #selector(tapePlayStop): menuItem.title = s.tapePlaying ? "Stop" : "Play"; return s.tapePresent
         case #selector(saveDisk(_:)), #selector(ejectDisk(_:)): return s.hasDisk[menuItem.tag]
@@ -239,6 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func toggleAspect() { model.prefs.aspectCorrection.toggle() }
     @objc func toggleBlend() { model.prefs.frameBlending.toggle() }
     @objc func toggleStatus() { model.prefs.showStatus.toggle() }
+    @objc func toggleGlare() { model.prefs.glare.toggle() }
 
     @objc func showHelp() {
         let a = NSAlert()

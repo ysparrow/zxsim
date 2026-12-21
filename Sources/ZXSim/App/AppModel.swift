@@ -73,6 +73,7 @@ final class AppModel: NSObject, NSWindowDelegate {
             renderer = r
             r.settings = settings
             r.frameBlending = prefs.frameBlending
+            r.glare = prefs.glare
             r.aspectCorrection = prefs.aspectCorrection
             logErr("renderer: \(r.shaderStatus), device \(r.device.name)")
         } else {
@@ -106,6 +107,7 @@ final class AppModel: NSObject, NSWindowDelegate {
         // Test hooks (used for headless verification).
         let env = ProcessInfo.processInfo.environment
         if let p = env["ZXSIM_PRESET"], let preset = Preset(rawValue: p) { suppressPersist = true; settings = CRTSettings.make(preset) }
+        if let g = env["ZXSIM_GLARE"] { renderer?.glare = g != "0" }   // not persisted
         if env["ZXSIM_PRESS_KEY"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.emulator.send(.key(row: 0, bit: 1, pressed: true)) }
         }
@@ -126,11 +128,19 @@ final class AppModel: NSObject, NSWindowDelegate {
 
     func applyWindowScale() {
         guard let window, !window.styleMask.contains(.fullScreen) else { return }
-        window.setContentSize(contentSize(scale: CGFloat(prefs.windowScale)))
+        var size = contentSize(scale: CGFloat(prefs.windowScale))
+        // Large scales (5x, 6x) may not fit: shrink to the screen, keeping the aspect.
+        if let vf = (window.screen ?? NSScreen.main)?.visibleFrame {
+            let chrome = window.frameRect(forContentRect: .zero).size
+            let k = min(1, (vf.width - chrome.width) / size.width, (vf.height - chrome.height) / size.height)
+            if k < 1 { size = NSSize(width: (size.width * k).rounded(), height: (size.height * k).rounded()) }
+        }
+        window.setContentSize(size)
     }
 
     private func applyPrefs(old: AppPrefs?) {
         renderer?.frameBlending = prefs.frameBlending
+        renderer?.glare = prefs.glare
         renderer?.aspectCorrection = prefs.aspectCorrection
         guard emulator != nil else { return }
         if old?.fastLoad != prefs.fastLoad { emulator.send(.setFastLoad(prefs.fastLoad)) }

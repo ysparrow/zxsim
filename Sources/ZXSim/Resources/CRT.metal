@@ -49,7 +49,7 @@ struct Uniforms {
     float bloomRadius;   // 28
     float srcW;          // 29
     float srcH;          // 30
-    float pad;           // 31
+    float glare;         // 31  1 = bright pixels widen the beam (halation)
 };
 
 struct VOut { float4 pos [[position]]; };
@@ -216,8 +216,11 @@ fragment float4 display_fs(VOut in [[stage_in]],
             float3 t = img.read(uint2(X, L)).rgb;
             float lum = max(max(t.r, t.g), t.b);
             float b = pow(lum, 0.45);                        // perceptual brightness
-            float sy = mix(u.beamMin, u.beamMax, b);          // bright lines bloom wider
-            float sx = max(u.hSpot * (1.0 + 0.6 * b), 0.05);  // ... and spots too
+            // With glare on, bright lines/spots widen and spill onto dark
+            // neighbours (halation); off, every pixel gets the same profile.
+            float bw = u.glare > 0.5 ? b : 0.5;
+            float sy = mix(u.beamMin, u.beamMax, bw);
+            float sx = max(u.hSpot * (1.0 + 0.6 * bw * u.glare), 0.05);
             float wx = exp(-dx * dx / (2.0 * sx * sx));
             float wyBeam = exp(-dy * dy / (2.0 * sy * sy)) * (0.4 / sy);   // energy-conserving
             aBeam += t * wx * wyBeam;

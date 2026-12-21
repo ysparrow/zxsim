@@ -50,7 +50,9 @@ The Spectrum has 40 keys plus two shift keys: **CAPS SHIFT** and **SYMBOL SHIFT*
 | `, . / ; ' - = [ ] \` and their shifted forms | shortcuts for the same symbols, typed through SYMBOL SHIFT. For example, Shift+`'` gives `"` (the same as SYMBOL+P). |
 | Tab (hold) | warp speed while held |
 
-Symbol keys follow the US layout. On other layouts, a key gives the symbol printed at that position on a US keyboard.
+As on a real Spectrum, symbols are typed with SYMBOL SHIFT and the key that shows the symbol, for example `"` = SYMBOL SHIFT+P. Use Right Shift or Control for SYMBOL SHIFT. Left Shift is CAPS SHIFT, so Left Shift+P gives a capital P.
+
+The Mac symbol-key shortcuts in the table follow the US layout. On other layouts, a key gives the symbol printed at that position on a US keyboard.
 
 **Machine → Show Spectrum Keyboard** (⌥⌘K) opens a picture of the keyboard. Click a key to press it. Clicking CAPS or SYMBOL SHIFT locks it until the next key, which is handy for keywords.
 
@@ -65,7 +67,7 @@ Useful sequences:
 
 | You want | Press |
 |---|---|
-| `LOAD ""` | `J`, Shift+`'`, Shift+`'`, Return |
+| `LOAD ""` | `J`, SYMBOL SHIFT+`P`, SYMBOL SHIFT+`P`, Return (Right Shift+P or Control+P) |
 | `RUN` | `R`, Return |
 | `BORDER 1` | `B`, `1`, Return |
 | Stop a BASIC program | Esc (BREAK) |
@@ -109,7 +111,7 @@ TR-DOS takes about 10 seconds to show the `A>` prompt after a reset, because the
 | `LIST` | `K`, Return | show the catalogue with disk details |
 | `CAT` | Left+Right Shift (E mode), then Right Shift+`9`, Return | show the catalogue |
 | `RUN` | `R`, Return | run the program named `boot` |
-| `RUN "name"` | `R`, Shift+`'`, name, Shift+`'`, Return | run a BASIC program |
+| `RUN "name"` | `R`, SYMBOL SHIFT+`P`, name, SYMBOL SHIFT+`P`, Return | run a BASIC program |
 | `LOAD "name"` | `J`, … | load a BASIC program |
 | `SAVE "name"` | `S`, … | save the BASIC program in memory |
 
@@ -205,4 +207,4 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 - Only the 48K model: no 128K, +2 or +3. 128K snapshots and programs that need 128K memory don't run.
 - No saving to tape and no snapshot saving in the app.
 - The Kempston interface is always on. A few programs that read port 0x1F expecting nothing there may misbehave; the machine API can turn it off (`zx_machine_set_kempston_enabled`).
-- Symbol keys follow the US layout.
+- The Mac symbol-key shortcuts follow the US layout; SYMBOL SHIFT combinations work on any layout.

@@ -152,6 +152,7 @@ static void cb_out(void *ctx, uint16_t port, uint8_t v)
     }
     uint8_t old = m->last_fe;
     m->last_fe = v;
+    zx_rec_out(m, zx_machine_abs(m), v);
     if ((old ^ v) & 0x18) zx_machine_update_audio_level(m, zx_machine_abs(m));
 }
 
@@ -177,6 +178,7 @@ ZXMachine *zx_machine_create(const uint8_t *rom48)
     m->autotype_step = -1;
     m->border = 7;
     m->audio_rate = 48000;
+    zx_rec_init(m);
     zx_video_init(m);
     zx_audio_init(m);
     zx_audio_reset(m, 0);
@@ -189,6 +191,7 @@ void zx_machine_free(ZXMachine *m)
     if (!m) return;
     if (m->tape) zx_tape_free(m->tape);
     if (m->beta) zx_beta_free(m->beta);
+    zx_rec_free(m);
     zx_audio_free(m);
     free(m);
 }
@@ -208,6 +211,7 @@ void zx_machine_reset_internal(ZXMachine *m, int trdos)
     zx_audio_reset(m, zx_machine_abs(m));
     m->tape_last = zx_machine_abs(m);
     m->auto_started = 0;
+    zx_rec_reset(m);
 }
 
 void zx_machine_reset(ZXMachine *m) { zx_machine_reset_internal(m, 0); }
@@ -381,6 +385,8 @@ static void run_to(ZXMachine *m, uint32_t limit)
 {
     Z80 *c = &m->cpu;
     while (c->tstates < limit) {
+        if (c->pc == ZX_ROM_SA_BYTES && !m->trdos_paged && zx_rec_sa_bytes(m)) continue;
+        if (c->pc == ZX_ROM_SA_RET && m->rec.capturing && !m->rec.manual && !m->trdos_paged) zx_rec_sa_end(m);
         if (c->pc == 0x056B && !m->trdos_paged && m->tape) {
             int handled = 0;
             if (m->fast_load && !zx_tape_is_playing(m->tape)) handled = zx_machine_tape_trap(m);
@@ -414,6 +420,7 @@ void zx_machine_run_frame(ZXMachine *m)
     zx_machine_tape_sync(m, end);
     zx_audio_end_frame(m, end);
     zx_beta_sync(m->beta, end);
+    zx_rec_end_frame(m, end);
     m->frame_base = end;
     c->tstates -= ZX_TSTATES_PER_FRAME;
     m->frames++;

@@ -117,7 +117,7 @@ static int tzx_layout(const uint8_t *p, size_t rem, uint8_t id, uint32_t *skip, 
     #undef NEED
 }
 
-static void describe_tzx(ZXTape *t, ZXBlock *b)
+void describe_tzx(ZXTape *t, ZXBlock *b)
 {
     const uint8_t *p = t->data + b->off;
     uint32_t n = b->len;

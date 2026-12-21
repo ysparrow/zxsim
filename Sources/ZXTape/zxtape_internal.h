@@ -88,6 +88,7 @@ static inline uint32_t rd32(const uint8_t *p) { return rd24(p) | ((uint32_t)p[3]
 int  zx_parse_tap(ZXTape *t, char *err, size_t errlen);
 int  zx_parse_tzx(ZXTape *t, char *err, size_t errlen);
 ZXBlock *zx_add_block(ZXTape *t, uint16_t id, uint32_t off, uint32_t len);
+void describe_tzx(ZXTape *t, ZXBlock *b);   /* fills b->desc (used by the tape writer too) */
 void zx_set_err(char *err, size_t errlen, const char *msg);
 
 /* wav.c */

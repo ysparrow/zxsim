@@ -5,6 +5,7 @@
 #include "zxmachine.h"
 #include "z80.h"
 #include "zxinflate.h"
+#include "tape_rec.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -89,6 +90,9 @@ struct ZXMachine {
     int      auto_started;
     uint32_t fe_reads;           /* port 0xFE reads in the current frame */
     uint64_t last_poll_frame;
+
+    /* tape recording (tape_rec.c) */
+    ZXRec    rec;
 
     /* Beta */
     ZXBeta  *beta;

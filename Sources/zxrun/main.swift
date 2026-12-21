@@ -21,6 +21,9 @@ usage: zxrun [options]
   --no-kempston         disable the Kempston interface on port 0x1F
   --issue2              ULA issue 2 EAR behaviour
   --no-auto-tape        do not start the tape automatically
+  --no-fast-save        disable the SA-BYTES trap: SAVE runs in real time and is recorded from the MIC edges
+  --record              arm edge recording from the start (for custom savers; ROM SAVE is recorded anyway)
+  --save-tape FILE      write everything that was SAVEd to FILE at the end (.tap or .tzx)
   --play-at F           press PLAY on the tape at frame F
   --tape-sound          mix the tape EAR signal into the audio
   --type F:TEXT         type keys starting at frame F (see below)
@@ -57,6 +60,9 @@ struct Opt {
     var autoLoad = false
     var fastLoad = true
     var autoTape = true
+    var fastSave = true
+    var record = false
+    var saveTape: String? = nil
     var kempston = true
     var issue3 = true
     var playAt: [Int] = []
@@ -109,6 +115,9 @@ func parseArgs() -> Opt {
         case "--no-kempston": o.kempston = false
         case "--issue2": o.issue3 = false
         case "--no-auto-tape": o.autoTape = false
+        case "--no-fast-save": o.fastSave = false
+        case "--record": o.record = true
+        case "--save-tape": o.saveTape = next(k)
         case "--play-at": o.playAt.append(Int(next(k)) ?? 0)
         case "--tape-sound": o.tapeSound = true
         case "--type": o.types.append(split(next(k), k))
@@ -276,6 +285,8 @@ if FileManager.default.fileExists(atPath: o.trdos) {
 zx_machine_set_audio_rate(m, 48000)
 zx_machine_set_fast_load(m, o.fastLoad ? 1 : 0)
 zx_machine_set_auto_tape(m, o.autoTape ? 1 : 0)
+zx_machine_set_fast_save(m, o.fastSave ? 1 : 0)
+if o.record { zx_machine_tape_record(m, 1) }
 zx_machine_set_auto_trdos(m, o.autoTrdos ? 1 : 0)
 zx_machine_set_auto_load(m, o.autoLoad ? 1 : 0)
 zx_machine_set_kempston_enabled(m, o.kempston ? 1 : 0)
@@ -376,6 +387,21 @@ if o.tapeInfo, let t = zx_machine_tape(m) {
     let n = Int(zx_tape_block_count(t))
     for i in 0..<n { print("block \(i): \(String(cString: zx_tape_block_desc(t, Int32(i))))") }
     print("current block \(zx_tape_current_block(t)), playing \(zx_tape_is_playing(t)), at end \(zx_tape_at_end(t))")
+}
+let recordedBlocks = Int(zx_machine_recorded_block_count(m))
+if o.saveTape != nil || o.record {
+    let n = recordedBlocks
+    for i in 0..<n { print("recorded block \(i): \(String(cString: zx_machine_recorded_block_desc(m, Int32(i))))") }
+}
+if let path = o.saveTape {
+    let fmt: ZXTapeFormat = path.lowercased().hasSuffix(".tzx") ? ZX_TAPE_TZX : ZX_TAPE_TAP
+    var err = [CChar](repeating: 0, count: 256)
+    let need = zx_machine_export_recorded(m, fmt, nil, 0, &err, err.count)
+    if need == 0 { die("--save-tape: " + String(decoding: err.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)) }
+    var buf = [UInt8](repeating: 0, count: need)
+    _ = zx_machine_export_recorded(m, fmt, &buf, need, &err, err.count)
+    do { try Data(buf).write(to: URL(fileURLWithPath: path)) } catch { die("--save-tape: cannot write \(path)") }
+    print("recorded tape written to \(path) (\(need) bytes, \(recordedBlocks) blocks)")
 }
 if let w = o.wav { writeWAV(audio, rate: 48000, to: w) }
 if !o.quiet {

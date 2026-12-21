@@ -109,6 +109,46 @@ uint16_t zx_machine_pc(const ZXMachine *m);
 uint32_t zx_machine_frame_tstate(const ZXMachine *m);   /* T-state inside the frame */
 uint8_t zx_machine_border(const ZXMachine *m);
 
+
+/* ---- tape recording (SAVE) -------------------------------------------------
+ * Everything the Spectrum saves goes to a "recorded tape" kept inside the
+ * machine, a list of blocks that survives resets. Two sources feed it:
+ *  - Fast save (default on): when the ROM SA-BYTES routine (0x04C2) is entered,
+ *    the block (flag + data + checksum) is appended at once and the routine is
+ *    completed with the state the ROM leaves. A BASIC SAVE therefore just works.
+ *  - Edge recording: the MIC bit (bit 3) of port 0xFE writes is timestamped and
+ *    cut into blocks after 300 ms of silence. A block with ROM timings becomes
+ *    a standard data block (TAP-compatible); anything else is kept as exact
+ *    pulses (TZX only). It is active while armed with zx_machine_tape_record(),
+ *    and, with fast save off, automatically for each ROM SAVE.
+ * Programs with their own savers never enter SA-BYTES, so the trap does not
+ * touch them; arm edge recording to capture those. */
+void zx_machine_set_fast_save(ZXMachine *m, int on);        /* default on */
+/* With fast save off, record each ROM SAVE in real time without arming (default on). */
+void zx_machine_set_auto_record(ZXMachine *m, int on);
+/* Arm / disarm edge recording (disarming closes the open block). */
+void zx_machine_tape_record(ZXMachine *m, int on);
+/* 0 idle, 1 armed by zx_machine_tape_record, 2 recording a ROM SAVE automatically. */
+int  zx_machine_tape_recording(const ZXMachine *m);
+int  zx_machine_recorded_block_count(const ZXMachine *m);
+const char *zx_machine_recorded_block_desc(const ZXMachine *m, int index);
+/* Blocks recorded since the last export-and-mark; for "unsaved" warnings. */
+int  zx_machine_recorded_unsaved(const ZXMachine *m);
+void zx_machine_recorded_mark_saved(ZXMachine *m);
+/* Serialises the recorded tape as ZX_TAPE_TAP or ZX_TAPE_TZX. Returns the size
+ * (writes only if cap is large enough; out = NULL queries), 0 on error with a
+ * message in err (e.g. non-standard blocks cannot go into a .tap). */
+size_t zx_machine_export_recorded(ZXMachine *m, ZXTapeFormat fmt, uint8_t *out, size_t cap,
+                                  char *err, size_t errlen);
+void zx_machine_clear_recorded(ZXMachine *m);
+/* Makes a copy of the recorded tape the current (stopped, rewound) tape, so it
+ * can be LOADed at once. Does not reset the machine. Returns 1 on success. */
+int  zx_machine_insert_recorded_tape(ZXMachine *m, char *err, size_t errlen);
+/* Inserts tape data as the current tape without resetting the machine
+ * (unlike zx_machine_load_file with auto-LOAD). fmt may be ZX_TAPE_AUTO. */
+int  zx_machine_insert_tape(ZXMachine *m, const uint8_t *data, size_t len, ZXTapeFormat fmt,
+                            char *err, size_t errlen);
+
 #ifdef __cplusplus
 }
 #endif

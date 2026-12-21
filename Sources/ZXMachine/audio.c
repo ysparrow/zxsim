@@ -7,6 +7,10 @@
  */
 #include "machine_internal.h"
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 #define LAG (ZX_AUDIO_TAPS / 2)
 
 void zx_audio_init(ZXMachine *m)

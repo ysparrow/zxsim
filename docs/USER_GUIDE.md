@@ -14,6 +14,7 @@
 - [Speed, pause and sound](#speed-pause-and-sound)
 - [Menu reference](#menu-reference)
 - [Where settings are stored](#where-settings-are-stored)
+- [Windows and Linux](#windows-and-linux)
 - [Limitations](#limitations)
 
 ## Starting
@@ -291,3 +292,78 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 - Only the 48K model: no 128K, +2 or +3. 128K snapshots and programs that need 128K memory don't run.
 - The Kempston interface is always on. A few programs that read port 0x1F expecting nothing there may misbehave; the machine API can turn it off (`zx_machine_set_kempston_enabled`).
 - The Mac symbol-key shortcuts follow the US layout; SYMBOL SHIFT combinations work on any layout.
+
+## Windows and Linux
+
+The Windows and Linux version (`ZXSim.exe`, `ZXSim`) is a separate front end with the same emulator, the same file formats and the same features as the Mac app: tapes, TR-DOS disks, save states, tape recording, display profiles, gamepads. Everything in this guide applies unless this section says otherwise. See [BUILDING.md](BUILDING.md#windows-and-linux-cmake) for how to build or install it.
+
+Start `ZXSim.exe` (double-click, or `ZXSim.exe file.tap`), or drag a file onto the window. The menu bar is part of the window (an ImGui bar, not a native menu): use it with the mouse, or press **F10** to hide and show it.
+
+### Keyboard
+
+Keys are mapped by physical position, as on the Mac. The differences are in the shifts and the shortcuts. The shortcuts use function keys and Ctrl+Alt, because Ctrl is SYMBOL SHIFT here and Ctrl+letter would collide with Spectrum keys.
+
+| PC key | Spectrum |
+|---|---|
+| Letters, digits, Space, Enter (also the keypad) | same keys |
+| Left Shift | CAPS SHIFT |
+| Right Shift, **Ctrl** (either), Right Alt | SYMBOL SHIFT |
+| Left Alt | SYMBOL SHIFT (Kempston arrows: fire; Cursor-joystick arrows: `0` / fire) |
+| Backspace | CAPS + 0 (DELETE) |
+| Esc | CAPS + SPACE (BREAK) |
+| Arrow keys | CAPS + 5/6/7/8, or a joystick (Machine → Joystick / Arrow Keys) |
+| `, . / ; ' - = [ ] \ `` ` `` | the same symbols through SYMBOL SHIFT (US key positions); with Left Shift, the shifted ones |
+| Tab (hold) | warp speed while held |
+
+Shortcuts (also shown in the menus and in **Help → Keyboard Mapping**):
+
+| Key | Action |
+|---|---|
+| F1 | Keyboard help |
+| F2 / F3 | Quick save / quick load (File → Save State / Load State) |
+| F5 | Reset |
+| F6 / F7 | Tape Play/Stop / Rewind |
+| F8 | On-screen Spectrum keyboard |
+| F9 | Pause |
+| F10 | Show or hide the menu bar |
+| F11, Alt+Enter | Full screen |
+| F12 | Turbo (toggle) |
+| Ctrl+Alt+O | Open file |
+| Ctrl+Alt+D | Display Settings window |
+| Ctrl+Alt+L | Tape block list |
+| Ctrl+Alt+S | Save State As |
+| Ctrl+Alt+T | States window |
+| Ctrl+Alt+E | Export snapshot (.z80) |
+| Alt+F4 | Exit |
+
+Shortcuts are handled before the Spectrum sees the key. On layouts that use AltGr, Right Alt is SYMBOL SHIFT only; Ctrl+Alt shortcuts use the left Alt. The window releases all Spectrum keys when it loses focus.
+
+### Menus
+
+File (Open, Open Recent, Save/Load State, Save State As, States, Export Snapshot, Auto-Save on Quit, Eject Tape, Exit), Machine (Reset, Pause, Turbo, Mute, tape options, Type `LOAD ""` Now, Show Spectrum Keyboard, Joystick), Tape (Play/Stop, Rewind, Block List, recording items, Eject), Disks (Insert Disk A–D, Save Disk As, Eject, Load TR-DOS ROM), Display (presets, profiles, Window Size, Full Screen, Screen Glare, Aspect Correction, Blend Frames, Status Overlay, Show Menu Bar, Settings), Help. The items are the same as in the [Mac menu reference](#menu-reference), with the shortcuts above.
+
+### Where files are stored
+
+Settings, states and ROMs you chose are in the per-user data folder: `%APPDATA%\ZXSim\` on Windows (`C:\Users\<you>\AppData\Roaming\ZXSim\`), `~/.local/share/ZXSim/` on Linux (`$XDG_DATA_HOME/ZXSim/` if set).
+
+| File | Content |
+|---|---|
+| `prefs.json` | preferences (the Mac's `app.prefs.v1`): fast load/save, joystick mode, mute, window scale, auto-save, and so on |
+| `crt.json` | the current CRT settings (`crt.settings.v1`) |
+| `profiles.json` | display profiles and the active one; the same format as the Mac's, and **Display → Manage Profiles** imports/exports the shared `.json` profile files |
+| `window.json` | window size, position and full-screen state |
+| `recent.json` | File → Open Recent |
+| `imgui.ini` | positions of the tool windows (Settings, States, Tape blocks, keyboard) |
+| `States\` | quick saves, auto-save and saved states (`.zxstate`, shared with the Mac); override with `ZXSIM_STATES_DIR` |
+| `48.rom`, `trdos.rom` | ROMs copied here from a file dialog |
+
+ROM lookup (first match wins): `ZXSIM_ROM` (48K only) → the data folder → next to the program → `roms\` next to the program or in a parent folder of the program or current folder. The Windows zip contains `roms\48.rom`; put `trdos.rom` in `roms\` or in the data folder, or use **Disks → Load TR-DOS ROM…**.
+
+### Differences from the Mac app
+
+- Delete in the States window moves the file to the **Recycle Bin** (Linux: the freedesktop trash); "Show in Explorer" / "Show in File Manager" opens the folder.
+- The menu bar is inside the window and can be hidden; the Mac has the system menu bar.
+- Display uses OpenGL 3.3 instead of Metal. The CRT passes and presets are the same, but pictures are not pixel-identical to the Mac's. If the CRT shader cannot be compiled, the app falls back to raw pixels.
+- Window sizes 1×–6× are limited to the screen. VSync is always on.
+- Gamepads (SDL) work as Kempston with hot-plugging; D-pad or left stick, A/X for fire.
+- On Windows, files can also be dropped on the exe or window; registering file types in Explorer is not done by the zip (use "Open with").

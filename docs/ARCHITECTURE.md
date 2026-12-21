@@ -53,6 +53,29 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
 - **UI:** `App/`, `UI/` and `Settings/` hold the menus, the settings panel, the tape block list, the on-screen keyboard and the persisted settings.
 - **Save states:** `App/StateManager.swift` implements the File menu items and the auto-save. `Emu/StateSupport.swift` wraps the C API, renders the thumbnail and manages the States folder. `UI/StatesWindow.swift` is the browser. The machine is only touched by the `saveState`, `loadState` and `exportZ80` commands on the emulation thread.
 
+## Desktop front end (desktop/, Windows and Linux)
+
+A C++17 front end on SDL3, Dear ImGui and OpenGL 3.3 core, built by CMake (see [BUILDING.md](BUILDING.md#windows-and-linux-cmake)). It is a port of the Swift app, file by file, and links the same C `ZXMachine` library. `desktop/src/`:
+
+- **Threads:**
+  - The UI thread runs the SDL event loop, ImGui and the renderer (`app/App.cpp`; the other `app/App*.cpp` files hold media handling, save states and the test hooks).
+  - The emulation thread (`emu/Emulator.cpp`) owns the `ZXMachine`. The UI posts an `EmuCommand` to it: a `std::variant` of small structs in `Emulator.h` (`cmd::Reset`, `cmd::LoadFile`, `cmd::SaveState` and so on) behind a mutex. Completion callbacks run on the emulation thread and are marshalled back with `App::post()`. It publishes an `EmuStatus` snapshot every 100 ms.
+  - SDL's audio thread drains the ring buffer (`audio/AudioOut.cpp`, an `SDL_AudioStream`). The ring's fill level paces emulation at 50.08 Hz, as in the Swift app, with a wall-clock fallback when there is no audio.
+  - Frames reach the renderer through a triple buffer (`emu/FrameMailbox.cpp`).
+- **Rendering:** `video/Renderer.cpp` uploads each frame into an `R8UI` index texture and hands it to the active `IDisplayPipeline` (`video/Pipeline.h`): `RawPipeline` (palette lookup, nearest sampling) or `CrtPipeline` (`video/CrtPipeline.cpp`: frame, blend, blur and display passes with float FBOs; a port of `CRT.metal`). The GLSL is in `desktop/shaders/` and is compiled at run time from the folder found by `platform/Paths.cpp` (`findShaderDir`: next to the exe, `../share/zxsim/shaders`, or `desktop/shaders` searched upwards). If `crt.glsl` fails to compile, the raw pipeline is used. `video/GL.cpp` loads the GL functions through `SDL_GL_GetProcAddress`; there is no loader library.
+- **Input:** `input/KeyMap.cpp` maps SDL scancodes (physical positions) to the 8×5 matrix; `InputManager` tracks shifts and joystick modes; `Gamepads.cpp` turns SDL gamepads into Kempston bits.
+- **UI:** `ui/` holds the ImGui menu bar (`Menu*.cpp`), `Shortcuts.cpp` (the one shortcut table and the `Action` enum shared by menus and keys), the settings panel, profile manager, States window, tape block window, on-screen keyboard and toasts.
+- **Settings:** `settings/` ports the Swift Codable types as JSON with the same keys: `prefs.json`, `crt.json`, `profiles.json`, `recent.json` and `window.json` in the per-user folder from `SDL_GetPrefPath` (`%APPDATA%\ZXSim\`, `~/.local/share/ZXSim/`). `.zxstate` and profile files are interchangeable with the Mac. `emu/StateCodec.cpp` ports `StateSupport.swift` (the States folder; thumbnails with stb).
+- **Platform:** `platform/` has paths and ROM search, PNG I/O (stb), logging, and file operations (Recycle Bin and Explorer on Windows, XDG trash on Linux).
+
+## tools/zxrun-cli
+
+Portable C++17 port of `Sources/zxrun/main.swift` with the same options and output ([ZXRUN.md](ZXRUN.md#portable-build-zxrunexe-on-windows-linux)). `scripts/pnghash.cpp` (target `pnghash`) decodes PNGs so that the golden check compares pixels.
+
+## Tests/c and the golden check
+
+`Tests/c/` is a doctest port of the main Swift suites, run by CTest, one executable per C module. `scripts/golden.{sh,ps1}` runs `zxrun` over fixed scenarios and compares SHA-256 hashes with `Tests/golden/golden.sha256`: this shows that different compilers and platforms emulate identically ([TESTING.md](TESTING.md#golden-check)).
+
 ## Rules
 
 - Contract headers only gain functions; existing signatures stay unchanged.

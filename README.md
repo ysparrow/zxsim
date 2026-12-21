@@ -30,4 +30,4 @@ The emulator boots to the © 1982 screen. Open a tape (⌘O or drag and drop) an
 
 ## Licences of bundled data
 
-`roms/48.rom` is © Amstrad, which allows it to be distributed with emulators. `roms/trdos.rom` and the programs in `testdata/` belong to their authors and are kept only for testing; see [roms/README.txt](roms/README.txt) and [testdata/README.md](testdata/README.md). `games/` is for your own files and is ignored by git.
+`roms/48.rom` is © Amstrad, which allows it to be distributed with emulators. The TR-DOS ROM is not included; [BUILDING.md](docs/BUILDING.md#roms) says how to get it. The programs in `testdata/` belong to their authors and are kept only for testing; see [roms/README.txt](roms/README.txt) and [testdata/README.md](testdata/README.md). `games/` is for your own files and is ignored by git.

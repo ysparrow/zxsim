@@ -20,7 +20,7 @@ Use `-c release` for the long runs; they are 5–10× slower in debug.
 | `SlowTests` (`ZXSLOW=1`) | z80test 1.2a (z80full, z80doc, z80flags, z80docflags, z80ccf, z80memptr) and the Woodmass tests on the real ROM; real-time loading of Exolon. |
 | `ZXSimTests` | App units: key mapping, audio ring buffer, frame mailbox, settings. |
 
-Tests that need `games/` (your own files, not in git) are skipped when the folder is missing.
+Tests that need `games/` (your own files, not in git) or `roms/trdos.rom` (not in git; see [BUILDING.md](BUILDING.md#roms)) are skipped when the file is missing.
 
 ## Test data
 

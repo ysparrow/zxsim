@@ -51,7 +51,13 @@ Open the folder in Xcode (`xed .`); Xcode reads `Package.swift` directly. Select
 | `48.rom` (16384 bytes) | always | `$ZXSIM_ROM` → `~/Library/Application Support/ZXSim/48.rom` → app bundle resources → `roms/48.rom` (searched upwards from the executable and the current folder) |
 | `trdos.rom` (16384 bytes) | Beta 128 disks | same places, without the environment variable |
 
-Both ROMs are already in `roms/`. If the app can't find `48.rom`, it asks you for a file and copies it to `~/Library/Application Support/ZXSim/`. You can load a different TR-DOS ROM with **File → Load TR-DOS ROM…**.
+`roms/48.rom` is included. `roms/trdos.rom` is not, because its copyright status is unclear. It's only needed for disks; download it once (git ignores it):
+
+```sh
+curl -L -o roms/trdos.rom https://raw.githubusercontent.com/programandala-net/tr-dos/HEAD/trdos.rom
+```
+
+The expected MD5 is `0c42e3b9ab8dd91ea096f1d0c07c55e5`. If the app can't find `48.rom`, it asks you for a file and copies it to `~/Library/Application Support/ZXSim/`. You can load a different TR-DOS ROM with **File → Load TR-DOS ROM…**.
 
 ## Shader
 

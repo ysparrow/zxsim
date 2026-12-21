@@ -1,19 +1,27 @@
 import AppKit
 
-/// Sliders for every CRT effect. Changing anything switches the preset to "Custom".
+/// Sliders for every CRT effect. Changing anything switches the preset to "Custom"
+/// (or marks the active display profile as modified).
 @MainActor
 final class SettingsPanel: NSObject {
     let window: NSPanel
     var onChange: (CRTSettings) -> Void = { _ in }
     private(set) var settings: CRTSettings
+    private weak var model: AppModel?
+    private var manager: ProfileManagerSheet?
+    private let saveButton = NSButton(title: "Save as Profile…", target: nil, action: nil)
+    private let updateButton = NSButton(title: "Update", target: nil, action: nil)
+    private let revertButton = NSButton(title: "Revert", target: nil, action: nil)
+    private let manageButton = NSButton(title: "Manage…", target: nil, action: nil)
     private var rows: [SliderRow] = []
     private let presetPopup = NSPopUpButton()
     private let palettePopup = NSPopUpButton()
     private let maskPopup = NSPopUpButton()
     private let palCheck = NSButton(checkboxWithTitle: "PAL composite chroma model", target: nil, action: nil)
 
-    init(settings: CRTSettings) {
+    init(settings: CRTSettings, model: AppModel) {
         self.settings = settings
+        self.model = model
         window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 640),
                          styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
         super.init()
@@ -36,10 +44,19 @@ final class SettingsPanel: NSObject {
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
 
-        for p in Preset.allCases where p != .custom { presetPopup.addItem(withTitle: p.title); presetPopup.lastItem?.representedObject = p.rawValue }
-        presetPopup.addItem(withTitle: Preset.custom.title); presetPopup.lastItem?.representedObject = Preset.custom.rawValue
         presetPopup.target = self; presetPopup.action = #selector(presetChanged)
         stack.addArrangedSubview(labeled("Preset", presetPopup))
+
+        saveButton.action = #selector(saveProfile); updateButton.action = #selector(updateProfile)
+        revertButton.action = #selector(revertProfile); manageButton.action = #selector(manageProfiles)
+        saveButton.toolTip = "Store the current display settings as a named profile"
+        updateButton.toolTip = "Store the current settings in the active profile"
+        revertButton.toolTip = "Discard changes and go back to the stored profile"
+        manageButton.toolTip = "Rename, delete, update, import and export profiles"
+        let profileButtons = NSStackView(views: [saveButton, updateButton, revertButton, manageButton])
+        profileButtons.orientation = .horizontal; profileButtons.spacing = 6
+        for b in [saveButton, updateButton, revertButton, manageButton] { b.target = self; b.controlSize = .small; b.bezelStyle = .rounded; b.font = .systemFont(ofSize: 11) }
+        stack.addArrangedSubview(profileButtons)
 
         for p in PaletteKind.allCases { palettePopup.addItem(withTitle: p.title) }
         palettePopup.target = self; palettePopup.action = #selector(paletteChanged)
@@ -48,8 +65,9 @@ final class SettingsPanel: NSObject {
         palCheck.target = self; palCheck.action = #selector(palToggled)
         stack.addArrangedSubview(palCheck)
 
-        func slider(_ title: String, _ kp: WritableKeyPath<CRTSettings, Float>, _ lo: Float, _ hi: Float, _ fmt: String = "%.2f") {
-            let r = SliderRow(title: title, keyPath: kp, min: lo, max: hi, format: fmt) { [weak self] in self?.sliderChanged() }
+        func slider(_ title: String, _ kp: WritableKeyPath<CRTSettings, Float>, _ fmt: String = "%.2f") {
+            let range = CRTSettings.range(of: kp)
+            let r = SliderRow(title: title, keyPath: kp, min: range.lowerBound, max: range.upperBound, format: fmt) { [weak self] in self?.sliderChanged() }
             rows.append(r)
             stack.addArrangedSubview(r.view)
         }
@@ -59,37 +77,37 @@ final class SettingsPanel: NSObject {
             stack.addArrangedSubview(l)
         }
         section("PAL signal")
-        slider("Chroma bandwidth (MHz)", \.chromaBandwidthMHz, 0.3, 4.0)
-        slider("Luma bandwidth (MHz)", \.lumaBandwidthMHz, 1.5, 7.0)
-        slider("Delay-line averaging", \.delayLine, 0, 1)
-        slider("Saturation", \.saturation, 0, 1.6)
+        slider("Chroma bandwidth (MHz)", \.chromaBandwidthMHz)
+        slider("Luma bandwidth (MHz)", \.lumaBandwidthMHz)
+        slider("Delay-line averaging", \.delayLine)
+        slider("Saturation", \.saturation)
         section("Phosphor")
-        slider("Persistence", \.phosphorDecay, 0, 0.9)
+        slider("Persistence", \.phosphorDecay)
         section("Beam")
-        slider("Scanline strength", \.scanlines, 0, 1)
-        slider("Beam width (dark)", \.beamMin, 0.15, 0.7)
-        slider("Beam width (bright)", \.beamMax, 0.15, 0.8)
-        slider("Horizontal spot", \.hSpot, 0.15, 1.0)
+        slider("Scanline strength", \.scanlines)
+        slider("Beam width (dark)", \.beamMin)
+        slider("Beam width (bright)", \.beamMax)
+        slider("Horizontal spot", \.hSpot)
         section("Mask & glow")
         maskPopup.removeAllItems()
         for m in MaskType.allCases { maskPopup.addItem(withTitle: m.title) }
         maskPopup.target = self; maskPopup.action = #selector(maskChanged)
         stack.addArrangedSubview(labeled("Mask type", maskPopup))
-        slider("Mask strength", \.maskStrength, 0, 1)
-        slider("Mask scale (px)", \.maskScale, 0.5, 4, "%.1f")
-        slider("Bloom", \.bloom, 0, 1)
-        slider("Bloom radius", \.bloomRadius, 0.5, 4)
+        slider("Mask strength", \.maskStrength)
+        slider("Mask scale (px)", \.maskScale, "%.1f")
+        slider("Bloom", \.bloom)
+        slider("Bloom radius", \.bloomRadius)
         section("Geometry")
-        slider("Curvature", \.curvature, 0, 0.4)
-        slider("Corner radius", \.corner, 0, 0.3)
-        slider("Vignette", \.vignette, 0, 1)
+        slider("Curvature", \.curvature)
+        slider("Corner radius", \.corner)
+        slider("Vignette", \.vignette)
         section("Worn TV")
-        slider("Noise", \.noise, 0, 1)
-        slider("Line jitter", \.jitter, 0, 1.5)
-        slider("Hum bar", \.hum, 0, 1)
+        slider("Noise", \.noise)
+        slider("Line jitter", \.jitter)
+        slider("Hum bar", \.hum)
         section("Tone")
-        slider("CRT gamma", \.crtGamma, 1.6, 3.0)
-        slider("Brightness", \.brightness, 0.4, 1.8)
+        slider("CRT gamma", \.crtGamma)
+        slider("Brightness", \.brightness)
 
         let doc = FlippedView()
         doc.translatesAutoresizingMaskIntoConstraints = false
@@ -116,7 +134,7 @@ final class SettingsPanel: NSObject {
 
     private func sync() {
         for r in rows { r.set(settings[keyPath: r.keyPath]) }
-        if let i = presetPopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == settings.preset.rawValue }) { presetPopup.selectItem(at: i) }
+        refreshProfiles()
         palettePopup.selectItem(at: settings.palette.rawValue)
         maskPopup.selectItem(at: settings.maskType.rawValue)
         palCheck.state = settings.palEnabled ? .on : .off
@@ -124,7 +142,6 @@ final class SettingsPanel: NSObject {
 
     private func markCustom() {
         settings.preset = .custom
-        if let i = presetPopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == "custom" }) { presetPopup.selectItem(at: i) }
         onChange(settings)
     }
 
@@ -133,9 +150,72 @@ final class SettingsPanel: NSObject {
         markCustom()
     }
     @objc private func presetChanged() {
-        guard let raw = presetPopup.selectedItem?.representedObject as? String, let p = Preset(rawValue: raw) else { return }
-        if p == .custom { settings.preset = .custom } else { settings = CRTSettings.make(p) }
-        sync(); onChange(settings)
+        guard let tag = presetPopup.selectedItem?.representedObject as? String, let model else { return }
+        if tag.hasPrefix("profile:"), let id = UUID(uuidString: String(tag.dropFirst(8))) {
+            model.selectProfile(id)
+        } else if tag.hasPrefix("preset:"), let p = Preset(rawValue: String(tag.dropFirst(7))) {
+            if p == .custom {
+                // Keep the sliders as they are, but no longer tied to a profile.
+                model.detachProfile()
+                settings.preset = .custom; onChange(settings)
+            } else {
+                model.selectBuiltIn(p)
+            }
+        }
+        refreshProfiles()
+    }
+
+    // MARK: Profiles
+
+    /// Rebuilds the preset popup (built-ins, user profiles, Custom), selects the active entry,
+    /// shows "(modified)" and enables the profile buttons.
+    func refreshProfiles() {
+        guard let model else { return }
+        let lib = model.profileLibrary, look = model.currentLook
+        let menu = presetPopup.menu ?? NSMenu()
+        func add(_ title: String, _ tag: String) {
+            let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            i.representedObject = tag
+            menu.addItem(i)
+        }
+        menu.removeAllItems()
+        for p in Preset.allCases where p != .custom { add(p.title, "preset:" + p.rawValue) }
+        if !lib.profiles.isEmpty {
+            menu.addItem(.separator())
+            for p in lib.profiles { add(lib.title(of: p, current: look), "profile:" + p.id.uuidString) }
+        }
+        menu.addItem(.separator())
+        add(Preset.custom.title, "preset:custom")
+        let wanted = lib.activeID.map { "profile:" + $0.uuidString } ?? "preset:" + model.settings.preset.rawValue
+        if let i = menu.items.firstIndex(where: { ($0.representedObject as? String) == wanted }) { presetPopup.selectItem(at: i) }
+        let modified = lib.isModified(current: look)
+        updateButton.isEnabled = modified
+        revertButton.isEnabled = modified
+        manager?.reload()
+    }
+
+    /// Titles of the preset popup entries (separators excluded) and the selected one; used by tests.
+    var popupTitles: [String] { presetPopup.itemArray.filter { !$0.isSeparatorItem }.map(\.title) }
+    var selectedPopupTitle: String? { presetPopup.titleOfSelectedItem }
+
+    @objc private func saveProfile() { model?.saveProfileAs() }
+    @objc private func updateProfile() { model?.updateActiveProfile() }
+    @objc private func revertProfile() { model?.revertActiveProfile() }
+    @objc private func manageProfiles() { model?.manageProfiles() }
+
+    /// Shows the "Manage Profiles" sheet on the Display Settings window.
+    func showProfileManager() {
+        guard let model, manager == nil else { return }
+        show()
+        let m = ProfileManagerSheet(model: model)
+        manager = m
+        m.onDone = { [weak self] in
+            guard let self, let m = self.manager else { return }
+            self.window.endSheet(m.window)
+            m.window.orderOut(nil)
+            self.manager = nil
+        }
+        window.beginSheet(m.window)
     }
     @objc private func paletteChanged() { settings.palette = PaletteKind(rawValue: palettePopup.indexOfSelectedItem) ?? .ideal; markCustom() }
     @objc private func maskChanged() { settings.maskType = MaskType(rawValue: maskPopup.indexOfSelectedItem) ?? .none; markCustom() }

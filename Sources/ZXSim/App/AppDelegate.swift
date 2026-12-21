@@ -136,14 +136,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         for (i, p) in Preset.allCases.enumerated() where p != .custom {
             disp.append(item(p.title, #selector(setPreset(_:)), String(i + 5), [.command, .option], tag: i))
         }
-        disp += [.separator(), item("Settings…", #selector(showSettings)), .separator()]
+        let anchor = NSMenuItem.separator(); anchor.tag = Self.profileAnchorTag   // user profiles are inserted after this
+        disp += [anchor, .separator(),
+                 item("Save as Profile…", #selector(saveProfileAs)),
+                 item("Update Profile", #selector(updateProfile)),
+                 item("Revert to Stored Profile", #selector(revertProfile)),
+                 item("Manage Profiles…", #selector(manageProfiles)),
+                 .separator(), item("Settings…", #selector(showSettings)), .separator()]
         for n in 1...6 { disp.append(item("Window Size \(n)x", #selector(setScale(_:)), String(n), [.command], tag: n)) }
         disp += [item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]), .separator(),
                  item("Screen Glare", #selector(toggleGlare), "g", [.command]),
                  item("Aspect Correction (PAL pixel shape)", #selector(toggleAspect)),
                  item("Blend Frames to Display Rate", #selector(toggleBlend)),
                  item("Show Status Overlay", #selector(toggleStatus))]
-        main.addItem(submenu("Display", disp))
+        let displayItem = submenu("Display", disp)
+        main.addItem(displayItem)
+        model.onProfilesChanged = { [weak self] in self?.rebuildProfileMenu() }
+        rebuildProfileMenu(displayItem.submenu)
 
         // Window
         let win = NSMenu(title: "Window")
@@ -157,6 +166,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         NSApp.helpMenu = help.submenu
 
         NSApp.mainMenu = main
+    }
+
+    private static let profileAnchorTag = 9001
+
+    /// Rebuilds the user-profile items of the Display menu (after the built-in presets).
+    /// The first two profiles get ⌥⌘9 and ⌥⌘0.
+    private func rebuildProfileMenu(_ menu: NSMenu? = nil) {
+        guard let menu = menu ?? NSApp.mainMenu?.item(withTitle: "Display")?.submenu,
+              let a = menu.items.firstIndex(where: { $0.tag == Self.profileAnchorTag }) else { return }
+        while a + 1 < menu.items.count, menu.items[a + 1].action == #selector(selectProfile(_:)) { menu.removeItem(at: a + 1) }
+        let profiles = model.profileLibrary.profiles
+        menu.items[a].isHidden = profiles.isEmpty
+        for (n, p) in profiles.enumerated() {
+            let i = item(p.name, #selector(selectProfile(_:)), n == 0 ? "9" : n == 1 ? "0" : "", [.command, .option])
+            i.representedObject = p.id
+            menu.insertItem(i, at: a + 1 + n)
+        }
     }
 
     // MARK: Menu delegate / validation
@@ -189,7 +215,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(toggleTapeSound): check(model.prefs.tapeSound)
         case #selector(toggleMute): check(model.prefs.muted)
         case #selector(setJoystick(_:)): check(model.prefs.joystick.rawValue == menuItem.tag)
-        case #selector(setPreset(_:)): check(Preset.allCases[menuItem.tag] == model.settings.preset)
+        case #selector(setPreset(_:)): check(model.profileLibrary.activeID == nil && Preset.allCases[menuItem.tag] == model.settings.preset)
+        case #selector(selectProfile(_:)):
+            if let id = menuItem.representedObject as? UUID, let p = model.profileLibrary.profile(id: id) {
+                menuItem.title = model.profileLibrary.title(of: p, current: model.currentLook)
+                check(id == model.profileLibrary.activeID)
+            }
+        case #selector(updateProfile), #selector(revertProfile):
+            let lib = model.profileLibrary
+            if let p = lib.activeProfile {
+                menuItem.title = (a == #selector(updateProfile) ? "Update Profile “\(p.name)”" : "Revert to Stored Profile “\(p.name)”")
+            } else {
+                menuItem.title = a == #selector(updateProfile) ? "Update Profile" : "Revert to Stored Profile"
+            }
+            return model.activeProfileIsModified
         case #selector(setScale(_:)): check(model.prefs.windowScale == menuItem.tag)
         case #selector(toggleAspect): check(model.prefs.aspectCorrection)
         case #selector(toggleBlend): check(model.prefs.frameBlending)
@@ -238,7 +277,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func tapeRewind() { model.tapeRewind() }
     @objc func showTapeBlocks() { model.tapeWindow.show() }
 
-    @objc func setPreset(_ s: NSMenuItem) { model.settings = CRTSettings.make(Preset.allCases[s.tag]) }
+    @objc func setPreset(_ s: NSMenuItem) { model.selectBuiltIn(Preset.allCases[s.tag]) }
+    @objc func selectProfile(_ s: NSMenuItem) { if let id = s.representedObject as? UUID { model.selectProfile(id) } }
+    @objc func saveProfileAs() { model.saveProfileAs() }
+    @objc func updateProfile() { model.updateActiveProfile() }
+    @objc func revertProfile() { model.revertActiveProfile() }
+    @objc func manageProfiles() { model.manageProfiles() }
     @objc func showSettings() { model.settingsPanel.show() }
     @objc func setScale(_ s: NSMenuItem) { model.prefs.windowScale = s.tag; model.applyWindowScale() }
     @objc func toggleAspect() { model.prefs.aspectCorrection.toggle() }

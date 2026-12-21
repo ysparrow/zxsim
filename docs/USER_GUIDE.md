@@ -141,6 +141,8 @@ Game controllers (MFi, Xbox, PlayStation) are mapped to the Kempston joystick: D
 | PAL TV | ⌥⌘7 | PAL composite TV (default) |
 | Worn TV | ⌥⌘8 | old TV: strong blur, shadow mask, curvature, noise, line jitter, hum bar |
 
+The four presets are built in and read-only. To keep your own look, save it as a [display profile](#display-profiles).
+
 ### Display options
 - **Window Size 1x–6x** (⌘1–⌘6): the size is reduced if it doesn't fit on the screen. **Enter Full Screen** (⌃⌘F) keeps the 4:3 shape with black bars.
 - **Screen Glare** (⌘G): turns off the bloom haze and the beam widening around bright pixels, giving clean edges. This is useful at large sizes.
@@ -148,7 +150,7 @@ Game controllers (MFi, Xbox, PlayStation) are mapped to the Kempston joystick: D
 - **Blend Frames to Display Rate:** on 60/120/144 Hz screens, mixes the two latest 50 Hz frames by time. Motion is smoother and there is one frame of extra delay.
 
 ### Display Settings (⌘, or Display → Settings…)
-Every effect has a slider. Moving one switches the preset to "Custom".
+Every effect has a slider. Moving one switches the preset to "Custom" (or marks the active profile as modified). The buttons under the Preset popup are **Save as Profile…**, **Update**, **Revert** and **Manage…** (see [Display profiles](#display-profiles)).
 
 | Group | Settings | What it does |
 |---|---|---|
@@ -160,6 +162,24 @@ Every effect has a slider. Moving one switches the preset to "Custom".
 | Geometry | Curvature, Corner radius, Vignette | screen shape |
 | Worn TV | Noise, Line jitter, Hum bar | signal faults |
 | Tone | CRT gamma, Brightness | output levels |
+
+### Display profiles
+A profile is a named look that you keep. It appears next to the built-in presets in the Display menu and in the Preset popup of the Display Settings window.
+
+**What a profile stores:** every Display Settings value (palette, PAL signal, phosphor, beam, mask, glow, geometry, worn-TV faults, tone) plus the three display options that belong to the look: **Screen Glare**, **Aspect Correction** and **Blend Frames**. Window size, the status overlay and all machine, tape and joystick options are not part of a profile. Selecting a profile applies all of it, so Aspect Correction can change the window shape. Built-in presets only change the CRT values, never these options.
+
+| To | Do this |
+|---|---|
+| Save the current look | **Display → Save as Profile…** or **Save as Profile…** in Display Settings. Enter a name. An empty name is refused, and so are names longer than 60 characters and the names of built-in presets. If a profile with that name exists, you can replace it. |
+| Use a profile | Choose it in the Display menu or the Preset popup. The active one has a checkmark. The first two profiles have the shortcuts ⌥⌘9 and ⌥⌘0. |
+| See changes | After you move a slider or change Glare, Aspect Correction or Blend Frames, the entry reads **My TV (modified)**. It goes back to **My TV** if you put everything back. The stored profile is not changed until you update it. |
+| Keep the changes | **Update** (Display Settings) or **Display → Update Profile “My TV”** stores the current settings in the active profile. |
+| Discard the changes | **Revert** or **Display → Revert to Stored Profile** applies the stored profile again. |
+| Rename, delete, update another profile, import or export | **Manage Profiles…** (Display Settings or Display menu). It opens a sheet with a list. **Update from Current Settings** and **Export…** act on the selected profile. |
+
+The active profile is remembered when you quit, together with any modifications. Choosing a built-in preset or "Custom" in the popup detaches the profile (the profile itself is kept). Switching to another profile discards unsaved changes to the previous one; use Update first if you want to keep them.
+
+**Sharing:** **Export…** writes the stored profile as a `.json` file; **Import…** reads one. If the name is already taken you can replace the existing profile or keep both (the imported one gets a number). Values from a file are limited to the slider ranges, and fields missing from the file take their default, so profiles from other versions still load. A file that is not a ZXSim display profile is refused.
 
 All processing happens in linear light and the output is sRGB. If the shader fails to compile, the app shows raw pixels.
 
@@ -191,6 +211,8 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 | Tape | Rewind | ⇧⌘J |
 | Tape | Block List… | ⌥⌘L |
 | Display | Presets | ⌥⌘5–⌥⌘8 |
+| Display | Your display profiles (listed after the presets) | ⌥⌘9, ⌥⌘0 for the first two |
+| Display | Save as Profile…, Update Profile, Revert to Stored Profile, Manage Profiles… | |
 | Display | Window Size 1x–6x | ⌘1–⌘6 |
 | Display | Enter Full Screen | ⌃⌘F |
 | Display | Screen Glare | ⌘G |
@@ -199,7 +221,8 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 
 ## Where settings are stored
 
-- **Preferences and CRT settings:** UserDefaults for the app (the `app.prefs.v1` key and the CRT settings key).
+- **Preferences and CRT settings:** UserDefaults for the app (the `app.prefs.v1` key and the CRT settings key `crt.settings.v1`).
+- **Display profiles:** UserDefaults, as JSON: `display.profiles.v1` (all profiles) and `display.activeProfile.v1` (the active one).
 - **ROMs you choose in a dialog:** copied to `~/Library/Application Support/ZXSim/`.
 - **Disk images:** never written back to their original file; use Save Disk As.
 

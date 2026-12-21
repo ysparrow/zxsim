@@ -74,6 +74,75 @@ struct CRTSettings: Codable, Equatable, Sendable {
     var saturation: Float = 1.0
     var brightness: Float = 1.0
 
+    init() {}
+
+    /// Decodes field by field: a missing or unreadable key falls back to its default,
+    /// so stored profiles survive fields being added (or an enum case being removed).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = CRTSettings()
+        func v<T: Decodable>(_ key: CodingKeys, _ def: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? def }
+        preset = v(.preset, d.preset)
+        palette = v(.palette, d.palette)
+        palEnabled = v(.palEnabled, d.palEnabled)
+        chromaBandwidthMHz = v(.chromaBandwidthMHz, d.chromaBandwidthMHz)
+        lumaBandwidthMHz = v(.lumaBandwidthMHz, d.lumaBandwidthMHz)
+        delayLine = v(.delayLine, d.delayLine)
+        phosphorDecay = v(.phosphorDecay, d.phosphorDecay)
+        scanlines = v(.scanlines, d.scanlines)
+        beamMin = v(.beamMin, d.beamMin)
+        beamMax = v(.beamMax, d.beamMax)
+        hSpot = v(.hSpot, d.hSpot)
+        maskType = v(.maskType, d.maskType)
+        maskStrength = v(.maskStrength, d.maskStrength)
+        maskScale = v(.maskScale, d.maskScale)
+        bloom = v(.bloom, d.bloom)
+        bloomRadius = v(.bloomRadius, d.bloomRadius)
+        curvature = v(.curvature, d.curvature)
+        corner = v(.corner, d.corner)
+        vignette = v(.vignette, d.vignette)
+        noise = v(.noise, d.noise)
+        jitter = v(.jitter, d.jitter)
+        hum = v(.hum, d.hum)
+        crtGamma = v(.crtGamma, d.crtGamma)
+        saturation = v(.saturation, d.saturation)
+        brightness = v(.brightness, d.brightness)
+    }
+
+    /// The slider range of every continuous parameter (single source of truth for the
+    /// Display Settings window and for sanitising settings read from a file).
+    static func limits() -> [(keyPath: WritableKeyPath<CRTSettings, Float>, range: ClosedRange<Float>)] {
+        [(\.chromaBandwidthMHz, 0.3...4.0), (\.lumaBandwidthMHz, 1.5...7.0), (\.delayLine, 0...1),
+         (\.saturation, 0...1.6), (\.phosphorDecay, 0...0.9), (\.scanlines, 0...1),
+         (\.beamMin, 0.15...0.7), (\.beamMax, 0.15...0.8), (\.hSpot, 0.15...1.0),
+         (\.maskStrength, 0...1), (\.maskScale, 0.5...4), (\.bloom, 0...1), (\.bloomRadius, 0.5...4),
+         (\.curvature, 0...0.4), (\.corner, 0...0.3), (\.vignette, 0...1),
+         (\.noise, 0...1), (\.jitter, 0...1.5), (\.hum, 0...1),
+         (\.crtGamma, 1.6...3.0), (\.brightness, 0.4...1.8)]
+    }
+
+    static func range(of keyPath: WritableKeyPath<CRTSettings, Float>) -> ClosedRange<Float> {
+        limits().first { $0.keyPath == keyPath }?.range ?? 0...1
+    }
+
+    /// A copy with every value clamped to its slider range (non-finite values become the default).
+    func sanitized() -> CRTSettings {
+        var s = self
+        let d = CRTSettings()
+        for (kp, r) in Self.limits() {
+            let x = s[keyPath: kp]
+            s[keyPath: kp] = x.isFinite ? min(max(x, r.lowerBound), r.upperBound) : d[keyPath: kp]
+        }
+        return s
+    }
+
+    /// Same look, ignoring which preset label the settings carry.
+    func sameLook(as other: CRTSettings) -> Bool {
+        var a = self, b = other
+        a.preset = .custom; b.preset = .custom
+        return a == b
+    }
+
     static func make(_ p: Preset) -> CRTSettings {
         var s = CRTSettings()
         s.preset = p

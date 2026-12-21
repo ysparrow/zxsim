@@ -13,12 +13,20 @@ final class AppModel: NSObject, NSWindowDelegate {
             if !suppressPersist { Persist.save(settings, key: "crt.settings.v1") }
             renderer?.settings = settings
             if settingsPanel.settings != settings { settingsPanel.set(settings) }
+            profilesChanged(persist: false)
         }
     }
+    /// User-defined display profiles and the active one (see AppModel+Profiles.swift).
+    var profileLibrary: DisplayProfileLibrary {
+        didSet { profilesChanged(persist: true) }
+    }
+    /// Called whenever profiles, the active profile or the current look change (rebuilds the Display menu).
+    var onProfilesChanged: (() -> Void)?
     var prefs: AppPrefs {
         didSet {
             Persist.save(prefs, key: "app.prefs.v1")
             applyPrefs(old: oldValue)
+            profilesChanged(persist: false)
         }
     }
 
@@ -40,11 +48,12 @@ final class AppModel: NSObject, NSWindowDelegate {
     private var timer: Timer?
     private var diskURLs: [URL?] = [nil, nil, nil, nil]
     var trdosLoaded = false
-    private var suppressPersist = false
+    var suppressPersist = false
 
     override init() {
         settings = Persist.load(CRTSettings.self, key: "crt.settings.v1") ?? CRTSettings()
         prefs = Persist.load(AppPrefs.self, key: "app.prefs.v1") ?? AppPrefs()
+        profileLibrary = DisplayProfileStore.load()
         super.init()
     }
 
@@ -80,7 +89,7 @@ final class AppModel: NSObject, NSWindowDelegate {
             logErr("Metal is not available")
         }
 
-        settingsPanel = SettingsPanel(settings: settings)
+        settingsPanel = SettingsPanel(settings: settings, model: self)
         settingsPanel.onChange = { [weak self] s in self?.settings = s }
         tapeWindow.onSeek = { [weak self] i in self?.emulator.send(.tapeSeek(i)) }
         keyboardOverlay.onKeys = { [weak self] k in self?.input.setVirtualKeys(k) }
@@ -106,7 +115,7 @@ final class AppModel: NSObject, NSWindowDelegate {
 
         // Test hooks (used for headless verification).
         let env = ProcessInfo.processInfo.environment
-        if let p = env["ZXSIM_PRESET"], let preset = Preset(rawValue: p) { suppressPersist = true; settings = CRTSettings.make(preset) }
+        if let p = env["ZXSIM_PRESET"], let preset = Preset(rawValue: p) { suppressPersist = true; profileLibrary.activeID = nil; settings = CRTSettings.make(preset) }
         if let g = env["ZXSIM_GLARE"] { renderer?.glare = g != "0" }   // not persisted
         if env["ZXSIM_PRESS_KEY"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.emulator.send(.key(row: 0, bit: 1, pressed: true)) }

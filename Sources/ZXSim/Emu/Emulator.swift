@@ -44,6 +44,10 @@ enum EmuCommand: Sendable {
     case setAutoTape(Bool)
     case setAutoLoad(Bool)
     case setTapeSound(Bool)
+    // Save states (see StateSupport.swift): a complete .zxstate, its restore, and a standard .z80 export.
+    case saveState(title: String, completion: @Sendable (Data?) -> Void)
+    case loadState(Data, completion: @Sendable (_ error: String?, _ warning: String?) -> Void)
+    case exportZ80(completion: @Sendable (Data?) -> Void)
 }
 
 /// Owns the ZXMachine and the emulation thread. The machine pointer is touched ONLY
@@ -243,6 +247,17 @@ final class Emulator: @unchecked Sendable {
         case .setAutoTape(let on): zx_machine_set_auto_tape(m, on ? 1 : 0)
         case .setAutoLoad(let on): zx_machine_set_auto_load(m, on ? 1 : 0)
         case .setTapeSound(let on): zx_machine_set_tape_sound(m, on ? 1 : 0)
+        case .saveState(let title, let done): done(StateCodec.save(machine: m, title: title, date: Date()))
+        case .loadState(let data, let done):
+            let r = StateCodec.load(machine: m, data: data)
+            if r.error == nil {
+                st.tapeGen += 1
+                ring.clear()                  // the audio queued for the old machine
+                st.offset = nil
+                if let fb = zx_machine_framebuffer(m) { mailbox.publish(fb, timestamp: CACurrentMediaTime()) }   // shows even while paused
+            }
+            done(r.error, r.warning)
+        case .exportZ80(let done): done(StateCodec.z80(machine: m))
         }
         publishStatus(m, &st, force: true)
     }

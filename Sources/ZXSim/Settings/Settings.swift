@@ -116,6 +116,8 @@ struct AppPrefs: Codable, Equatable, Sendable {
     /// Screen glare: bloom haze plus brightness-dependent beam widening
     /// (halation). Off gives clean edges around high-contrast objects.
     var glare = true
+    /// Save a state when quitting and offer to resume it at the next launch.
+    var autoSaveOnQuit = false
 
     init() {}
 
@@ -134,6 +136,7 @@ struct AppPrefs: Codable, Equatable, Sendable {
         muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? d.muted
         joystick = try c.decodeIfPresent(JoystickMode.self, forKey: .joystick) ?? d.joystick
         glare = try c.decodeIfPresent(Bool.self, forKey: .glare) ?? d.glare
+        autoSaveOnQuit = try c.decodeIfPresent(Bool.self, forKey: .autoSaveOnQuit) ?? d.autoSaveOnQuit
     }
 }
 

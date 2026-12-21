@@ -6,6 +6,7 @@
 - [Typing on a Spectrum](#typing-on-a-spectrum)
 - [Tapes](#tapes)
 - [Disks (Beta 128 / TR-DOS)](#disks-beta-128--tr-dos)
+- [Saving and resuming a game](#saving-and-resuming-a-game)
 - [Snapshots](#snapshots)
 - [Joystick and gamepads](#joystick-and-gamepads)
 - [Display and CRT emulation](#display-and-crt-emulation)
@@ -32,6 +33,7 @@ There are several ways to open a file:
 | `.tap` `.tzx` `.wav` | The tape is inserted and rewound. The machine resets to BASIC and types `LOAD ""` itself, so the program starts loading. With that option off, the tape is only inserted (see [Tapes](#tapes)). |
 | `.trd` `.scl` | The disk goes into drive A and the machine resets into TR-DOS (needs `trdos.rom`). |
 | `.sna` `.z80` | 48K snapshot: the program continues immediately. 128K snapshots are rejected. |
+| `.zxstate` | A state saved by ZXSim (see [Saving and resuming](#saving-and-resuming-a-game)): the machine continues exactly where it was saved, with its tape position and disks. |
 | `.zip` | Opens the archive and loads the best file inside, in this order: tzx > tap > trd > scl > z80 > sna > wav. |
 
 ## Keyboard
@@ -118,9 +120,36 @@ TR-DOS takes about 10 seconds to show the `A>` prompt after a reset, because the
 
 The drive LED in the status line (`[A●]`) shows disk activity. **Machine → Reset** (⌘R) returns to 48K BASIC.
 
+## Saving and resuming a game
+
+ZXSim can stop a game and continue it later, exactly where it was. A saved state holds everything: memory, the CPU, the sound and screen, the tape position (even in the middle of a block) and every disk, including the changes you made to them. When you load it, the next frame is identical to the one that would have followed. The files have the extension `.zxstate`.
+
+| Menu item | Shortcut | What it does |
+|---|---|---|
+| **File → Save State** | ⌘S | Quick save. Each program has its own slot, named after the file you opened last (`Exolon.quick.zxstate`). Saving again overwrites that slot. |
+| **File → Load State** | ⌘L | Quick load: restores this program's slot, or the newest quick save when the program has none. Greyed out until a quick save exists. |
+| **File → Save State As…** | ⇧⌘S | Saves to a file you choose. The panel starts in the States folder, with the program name and the time as the file name. |
+| **File → States…** | ⌥⌘S | Opens the list of saved states (below). |
+| **File → Export Snapshot (.z80)…** | ⌥⌘E | Writes a standard `.z80` snapshot that other emulators open. |
+| **File → Auto-Save on Quit and Offer to Resume** | | When on, quitting saves the running program, and the next launch asks "Resume …?" (Resume / Start Fresh). Off by default. |
+
+A short message ("State saved", "State loaded") appears over the screen. Saving never stops the emulation.
+
+**States…** shows each saved state with a thumbnail of the screen, the program name, what it holds (tape, disks), the kind (Quick save, Auto-save, Saved) and the date, newest first. Double-click or press Return to load one. Delete (or **Move to Trash**) moves it to the Trash, so you can still get it back. **Show in Finder** selects the file.
+
+A `.zxstate` file also loads with **File → Open…**, by dragging it onto the window, or by double-clicking it in Finder (app bundle).
+
+States are saved in `~/Library/Application Support/ZXSim/States/`. You can copy a state to another Mac. A state saved inside TR-DOS needs `trdos.rom` on the machine that loads it, and ZXSim warns if the ROMs differ from the ones used when saving.
+
+Things to know:
+- Loading replaces the machine's tape and disks with the ones in the state. If you have unsaved disk changes in the current session, use **Save Disk As** first.
+- Your current settings (Fast Load, Auto Tape, Tape Sound) stay as they are; they are not taken from the file.
+- Held keys and the joystick are not part of a state.
+- **Bug reports:** if a game freezes or misbehaves, save a state and send the file. It can be replayed exactly with [`zxrun --load`](ZXRUN.md#saving-and-replaying-states).
+
 ## Snapshots
 
-`.sna` and `.z80` (versions 1, 2 and 3, compressed or not) restore the whole machine state. Only 48K snapshots are supported. The app cannot save snapshots. The `zxrun` runner can: see `--save-z80` in [ZXRUN.md](ZXRUN.md).
+`.sna` and `.z80` (versions 1, 2 and 3, compressed or not) restore the whole machine state. Only 48K snapshots are supported. A snapshot holds only memory and CPU, so it cannot restore a tape position or disks; use a saved state for that. **File → Export Snapshot (.z80)…** writes a `.z80` v3 file for other emulators, and `zxrun` can too: see `--save-z80` in [ZXRUN.md](ZXRUN.md).
 
 ## Joystick and gamepads
 
@@ -178,6 +207,12 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 |---|---|---|
 | ZXSim | Display Settings… | ⌘, |
 | File | Open… | ⌘O |
+| File | Save State | ⌘S |
+| File | Load State | ⌘L |
+| File | Save State As… | ⇧⌘S |
+| File | Export Snapshot (.z80)… | ⌥⌘E |
+| File | States… | ⌥⌘S |
+| File | Auto-Save on Quit and Offer to Resume | |
 | File | Open Recent, Insert Disk (A–D), Save Disk As (TRD), Eject Disk, Eject Tape, Load TR-DOS ROM… | |
 | File | Close Window | ⌘W |
 | Machine | Reset | ⌘R |
@@ -202,10 +237,11 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 - **Preferences and CRT settings:** UserDefaults for the app (the `app.prefs.v1` key and the CRT settings key).
 - **ROMs you choose in a dialog:** copied to `~/Library/Application Support/ZXSim/`.
 - **Disk images:** never written back to their original file; use Save Disk As.
+- **Saved states:** `~/Library/Application Support/ZXSim/States/` (quick saves, the auto-save, and whatever you save there with Save State As). The auto-save preference is in the app preferences with the others.
 
 ## Limitations
 
 - Only the 48K model: no 128K, +2 or +3. 128K snapshots and programs that need 128K memory don't run.
-- No saving to tape and no snapshot saving in the app.
+- No saving to tape.
 - The Kempston interface is always on. A few programs that read port 0x1F expecting nothing there may misbehave; the machine API can turn it off (`zx_machine_set_kempston_enabled`).
 - The Mac symbol-key shortcuts follow the US layout; SYMBOL SHIFT combinations work on any layout.

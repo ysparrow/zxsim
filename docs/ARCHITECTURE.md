@@ -31,6 +31,7 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
 - `video.c`: the ULA racing-beam renderer and the floating bus.
 - `audio.c`: band-limited beeper/MIC/tape synthesis.
 - `snapshot.c`: `.sna` / `.z80` load and `.z80` v3 save.
+- `state.c`: save states (`.zxstate`): chunked, checksummed, exact; see [EMULATION.md](EMULATION.md#save-states-zxstate). `ZXTape` and `ZXBeta` each have a `state.c` that serialises their own state.
 - `zip.c`, `media.c`: archive reader and `zx_machine_load_file` dispatch.
 - `machine_internal.h`: timing constants (see [EMULATION.md](EMULATION.md)).
 
@@ -49,6 +50,7 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
   - beam, mask and geometry, per display refresh.
 - **Input:** `Input/` maps Mac key codes onto the 8×5 matrix and handles joystick modes and GameController pads.
 - **UI:** `App/`, `UI/` and `Settings/` hold the menus, the settings panel, the tape block list, the on-screen keyboard and the persisted settings.
+- **Save states:** `App/StateManager.swift` implements the File menu items and the auto-save. `Emu/StateSupport.swift` wraps the C API, renders the thumbnail and manages the States folder. `UI/StatesWindow.swift` is the browser. The machine is only touched by the `saveState`, `loadState` and `exportZ80` commands on the emulation thread.
 
 ## Rules
 

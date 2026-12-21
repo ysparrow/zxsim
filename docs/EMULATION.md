@@ -121,5 +121,50 @@ There is therefore no aliasing even for very high-pitched beeper music. The app 
 ## Snapshots and archives
 
 - `.sna` (48K) and `.z80` versions 1–3 are supported. For v3 files the frame T-state is restored using the Fuse formula.
-- `.z80` v3 snapshots can be saved through the API and `zxrun`.
+- `.z80` v3 snapshots can be saved through the API, `zxrun` and the app (File → Export Snapshot…). A `.z80` holds only CPU and RAM, so it loses the tape position, TR-DOS paging, disks and exact beam state; use a save state for those.
 - The `.zip` reader supports stored and deflate entries, and shares its inflate code with the tape module.
+
+## Save states (.zxstate)
+
+`Sources/ZXMachine/state.c` writes and reads a complete machine state: `zx_machine_save_state`, `zx_machine_load_state[_ex]` and `zx_state_read_info`. `zx_machine_load_file` accepts `.zxstate` too. The tape and the disk interface serialise themselves (`zx_tape_save_state` / `zx_tape_load_state`, `zx_beta_save_state` / `zx_beta_load_state`); the machine embeds their blobs.
+
+### Why it is exact
+
+A state is taken between frames, which is the only time the API can be called. At that point the beam has no half-drawn work to describe: the renderer has finished the frame and reset its pointers. What remains is:
+- the CPU, including the T-state carried over from the instruction that crossed the frame end, and its hidden latches (MEMPTR, Q, EI delay, the interrupt line, the data bus);
+- the absolute clock (`frame_base`) and frame counter, because the FDC, the tape and the audio synthesiser all work on that monotonic clock;
+- the ULA pixel/attribute latches, the border and the last port 0xFE value, the FLASH counter;
+- the synthesiser: the integrator, the DC-blocker memory and the not yet emitted tail of the delta accumulator (64 samples), so the beeper waveform continues without a click;
+- the tape: the original file bytes, then the exact generator state (block, phase, bit, pulses left, loop and call stacks; for WAV the Schmitt-trigger decoder, with floats stored bit for bit);
+- the disks: every track and sector with its ID, flags (deleted data, CRC errors), byte positions and data, the dirty flags, plus the WD1793 registers, the command state machine, its event times and the byte transfer in progress.
+
+Not saved: the keyboard matrix and the joystick (host input), the audio output FIFO (the app drains it each frame), and the 48K and TR-DOS ROMs (their CRC-32s are stored; a mismatch gives a warning on load). The emulation settings (fast load, auto tape, issue 2/3, Kempston, tape sound) are stored, but only restored with `ZX_STATE_APPLY_SETTINGS`, which `zxrun` uses and the app does not. The audio synthesiser continues exactly only when the sample rate and the mixed-in sources are the same; otherwise it restarts at the loaded machine's rate.
+
+`StateTests.swift` checks this: it runs N frames, saves, runs M more frames while hashing the framebuffer, all memory, the registers, the beam position, the border, the tape and every audio sample of every frame, then loads the state into a fresh machine and compares the M per-frame hashes. It does so during a real-time tape load (in the middle of a data block, with tape sound), with the beeper playing, and with TR-DOS reading a disk (the FDC busy).
+
+### File format (version 1)
+
+All numbers are little endian.
+
+```
+"ZXST"  u16 version = 1  u16 reserved = 0
+chunk*  { char id[4]; u8 encoding; u8 pad[3]; u32 stored_len; u32 raw_len; u8 data[stored_len] }
+```
+`encoding` is 0 (raw, `stored_len == raw_len`) or 1 (byte RLE: a control byte below 128 means that many plus one literal bytes follow; 128 and above repeats the next byte `control - 126` times). The last chunk is `CRC ` (raw, 4 bytes): the CRC-32 of every byte before its header. A loader rejects a file whose checksum fails, and skips chunks it does not know, so later versions can add chunks. A file with a higher version number than the loader knows is refused with a message.
+
+| Chunk | Coding | Content |
+|---|---|---|
+| `META` | raw | u32 flags (bit 0 tape, bit 1 TR-DOS paged, bits 8–11 drive A–D holds a disk), u64 created (Unix time, 0 = unknown), u64 frames, u32 T-state in the frame, u16 PC, u32 CRC-32 of the 48K ROM, u32 CRC-32 of the TR-DOS ROM (0 = none), u16 title length, UTF-8 title |
+| `THMB` | raw | optional: u32 image format (1 = PNG), image bytes. Supplied by the app (the framebuffer in the plain palette). Stored near the top so a browser needs only the start of the file. |
+| `CPU ` | raw | AF BC DE HL AF' BC' DE' HL' IX IY SP PC WZ (u16 each); I R IFF1 IFF2 IM halted Q INT NMI EI-delay data-bus iff2-read block-quirks (u8 each); u32 T-state |
+| `MACH` | raw | u64 frame_base, u64 frames, u8 TR-DOS paged, u8 border, u8 last port 0xFE, u32 flash counter, u8 flash phase, u32 fetch group, u32 fetch sub, u32 render tick, u64 tape clock, u8 auto-tape started, u32 port 0xFE reads, u64 last poll frame, 8 bytes auto-LOAD keys, i32 auto-LOAD step, u64 auto-LOAD frame, u8 auto-LOAD key down |
+| `SETT` | raw | u8 each: fast load, auto tape, auto-LOAD, auto TR-DOS, Kempston, issue 3, tape sound |
+| `RAM ` | RLE | 49152 bytes |
+| `ULA ` | RLE | 6144 bitmap latches, 6144 attribute latches |
+| `FB  ` | RLE | 352 × 296 palette indices of the last frame |
+| `AUDI` | raw | u32 rate, i64 next sample, f64 integrator, f64 DC-blocker input, f64 DC-blocker output, f32 current level, u32 window = 64, 64 × f64 pending accumulator |
+| `TAPE` | RLE | present only with a tape: `ZXTS` blob (u8 version, u8 format, u32 length, the tape file, playback state) |
+| `BETA` | RLE | `ZXBS` blob (u8 version, interface registers, the four disks, WD1793 state and track buffers) |
+| `CRC ` | raw | checksum, see above |
+
+Loading builds the new tape from its blob and parses every chunk before anything is changed, then restores the disk interface (atomic by itself) and the rest. A file that fails to load leaves the machine as it was.

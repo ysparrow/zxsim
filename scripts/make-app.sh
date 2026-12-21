@@ -21,6 +21,10 @@ for e in $EXTS; do
   DOCS="$DOCS<dict><key>CFBundleTypeName</key><string>ZX Spectrum .$e file</string><key>CFBundleTypeExtensions</key><array><string>$e</string></array><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string></dict>"
 done
 
+# ZXSim's own saved-state files (.zxstate): ZXSim owns the type and exports its UTI.
+DOCS="$DOCS<dict><key>CFBundleTypeName</key><string>ZXSim saved state</string><key>CFBundleTypeExtensions</key><array><string>zxstate</string></array><key>LSItemContentTypes</key><array><string>com.zxsim.zxstate</string></array><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Owner</string></dict>"
+UTIS="<dict><key>UTTypeIdentifier</key><string>com.zxsim.zxstate</string><key>UTTypeDescription</key><string>ZXSim saved state</string><key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>zxstate</string></array></dict></dict>"
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -37,6 +41,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
   <key>CFBundleDocumentTypes</key><array>$DOCS</array>
+  <key>UTExportedTypeDeclarations</key><array>$UTIS</array>
 </dict></plist>
 PLIST
 

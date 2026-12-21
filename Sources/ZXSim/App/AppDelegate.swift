@@ -29,6 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
         pendingURLs += args.map { URL(fileURLWithPath: $0) }
         if !pendingURLs.isEmpty { model.open(urls: pendingURLs); pendingURLs = [] }
+        else if ProcessInfo.processInfo.environment["ZXSIM_SNAPSHOT"] == nil {
+            DispatchQueue.main.async { [model] in model.states.offerResume() }
+        }
+        model.states.installTestHooks()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -47,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Quit Anyway")
             if a.runModal() == .alertFirstButtonReturn { return .terminateCancel }
         }
+        model.states.autoSaveOnQuit()
         return .terminateNow
     }
 
@@ -99,7 +104,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let recent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         recentMenu.delegate = self
         recent.submenu = recentMenu
-        var fileItems: [NSMenuItem] = [item("Open…", #selector(openFile), "o"), recent, .separator()]
+        var fileItems: [NSMenuItem] = [item("Open…", #selector(openFile), "o"), recent, .separator(),
+                                       item("Save State", #selector(saveState), "s"),
+                                       item("Load State", #selector(loadState), "l"),
+                                       item("Save State As…", #selector(saveStateAs), "s", [.command, .shift]),
+                                       item("Export Snapshot (.z80)…", #selector(exportSnapshot), "e", [.command, .option]),
+                                       item("States…", #selector(showStates), "s", [.command, .option]),
+                                       item("Auto-Save on Quit and Offer to Resume", #selector(toggleAutoSave)),
+                                       .separator()]
         let insert = submenu("Insert Disk", driveItems("Insert Disk into", #selector(insertDisk(_:))))
         let save = submenu("Save Disk As (TRD)", (0..<4).map { item("Save Drive \(String(UnicodeScalar(UInt8(65 + $0)))) As…", #selector(saveDisk(_:)), "", [], tag: $0) })
         let eject = submenu("Eject Disk", (0..<4).map { item("Eject Drive \(String(UnicodeScalar(UInt8(65 + $0))))", #selector(ejectDisk(_:)), "", [], tag: $0) })
@@ -195,6 +207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(toggleBlend): check(model.prefs.frameBlending)
         case #selector(toggleStatus): check(model.prefs.showStatus)
         case #selector(toggleGlare): check(model.prefs.glare)
+        case #selector(toggleAutoSave): check(model.prefs.autoSaveOnQuit)
+        case #selector(loadState): return model.states.hasQuickState
         case #selector(ejectTape), #selector(tapeRewind): return s.tapePresent
         case #selector(tapePlayStop): menuItem.title = s.tapePlaying ? "Stop" : "Play"; return s.tapePresent
         case #selector(saveDisk(_:)), #selector(ejectDisk(_:)): return s.hasDisk[menuItem.tag]
@@ -209,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc func openFile() {
         let p = NSOpenPanel()
-        p.message = "Open a tape, disk image or snapshot"
+        p.message = "Open a tape, disk image, snapshot or saved state"
         p.allowedContentTypes = AppModel.fileExtensions.sorted().compactMap { UTType(filenameExtension: $0) }
         p.allowsOtherFileTypes = true
         p.allowsMultipleSelection = false
@@ -222,6 +236,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func ejectDisk(_ s: NSMenuItem) { model.emulator.send(.ejectDisk(s.tag)) }
     @objc func ejectTape() { model.ejectTape() }
     @objc func loadTRDOSROM() { model.chooseTRDOSROM() }
+
+    @objc func saveState() { model.states.quickSave() }
+    @objc func loadState() { model.states.quickLoad() }
+    @objc func saveStateAs() { model.states.saveAs() }
+    @objc func exportSnapshot() { model.states.exportZ80() }
+    @objc func showStates() { model.states.showStates() }
+    @objc func toggleAutoSave() { model.prefs.autoSaveOnQuit.toggle() }
 
     @objc func resetMachine() { model.reset() }
     @objc func togglePause() { model.setPaused(!model.paused) }
@@ -259,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         Tab (hold) = turbo.  ⌥⌘K shows an on-screen keyboard.
         Left Option = joystick fire in joystick modes.
         Gamepads work as a Kempston joystick.
-        Drop .tap .tzx .wav .trd .scl .sna .z80 or .zip files on the window.
+        Drop .tap .tzx .wav .trd .scl .sna .z80 .zxstate or .zip files on the window.
         """
         a.runModal()
     }

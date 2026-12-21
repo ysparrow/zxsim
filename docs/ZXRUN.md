@@ -17,7 +17,7 @@ Frames are counted from 1. One frame is 69888 T-states, 1/50.08 s.
 | `--rom FILE` | 48K ROM (default `roms/48.rom`) |
 | `--trdos FILE` | TR-DOS ROM (default `roms/trdos.rom` if present) |
 | `--frames N` | number of frames to run (default 100) |
-| `--load FILE` | load a tap/tzx/wav/trd/scl/sna/z80/zip before frame 0 |
+| `--load FILE` | load a tap/tzx/wav/trd/scl/sna/z80/zxstate/zip before frame 0 |
 | `--load-at F:FILE` | load a file at frame F |
 | `--trdos-boot` | reset into TR-DOS at frame 0, after loading |
 | `--no-auto-trdos` | don't reset into TR-DOS when a disk is loaded |
@@ -38,12 +38,23 @@ Frames are counted from 1. One frame is 69888 T-states, 1/50.08 s.
 | `--stop-on TEXT` | stop as soon as TEXT appears on the screen |
 | `--wav FILE` | write the audio (48 kHz, mono, 16-bit) |
 | `--save-z80 F:FILE` | save a `.z80` v3 snapshot after frame F |
+| `--save-state F:FILE` | save a complete `.zxstate` after frame F (memory, CPU, tape position, disks, thumbnail) |
 | `--save-disk FILE` | export drive A as `.trd` at the end |
 | `--poke ADDR=VAL` / `--poke-at F:ADDR=VAL` | write memory before frame 0 / before frame F (decimal or `0x..`) |
 | `--peek ADDR[:N]` | print N bytes of memory at the end |
 | `--border-trace F` | print the border colour per frame from frame F |
 | `--tape-info` | print the tape block list and state at the end |
 | `--quiet` | less output |
+
+## Saving and replaying states
+
+`--save-state F:FILE` writes the same `.zxstate` file the app does. `--load FILE.zxstate` restores it, and the run continues cycle for cycle as the saved machine would have. A state also carries the emulation settings it was saved with (`--no-fast-load`, `--issue2`, `--no-kempston`, `--tape-sound`, and so on), and `zxrun` applies them, so a replay behaves like the original without repeating the flags. A flag you give explicitly still wins. The ROMs are not in the file: pass the same `--rom` and `--trdos`, or `zxrun` prints a warning when they differ. A state saved inside TR-DOS needs the TR-DOS ROM.
+
+This is the way to look into a freeze that happened in the app: save a state there (⌘S, or Save State As… to send it to someone), then
+```sh
+zxrun --load frozen.zxstate --frames 300 --text end --shot 300:after.png --save-z80 300:after.z80
+```
+Frame counting starts again from 1 at the load. The same file always gives the same result, so you can bisect with `--frames N` or `--poke-at`.
 
 ## Typing keys
 
@@ -108,4 +119,10 @@ zxrun --load testdata/trd/TR-DOSNavigatorV0.73b.trd \
 Save a snapshot for later use, for example in the app:
 ```sh
 zxrun --load games/Exolon.tap.zip --type '150:J"" ENTER' --frames 900 --save-z80 899:exolon.z80
+```
+
+Save a complete state (the app opens it too), then continue it:
+```sh
+zxrun --auto-load --load games/Exolon.tap.zip --frames 600 --save-state 600:exolon.zxstate
+zxrun --load exolon.zxstate --frames 300 --shot 300:later.png
 ```

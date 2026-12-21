@@ -41,3 +41,17 @@ Assumptions: ".tar" means .tap; disk images mean TR-DOS (Beta 128: .trd/.scl), t
 - M7: demo compatibility pass (multicolor/border demos), polish, notarized .app build.
 
 ROMs: the 48K ROM is freely distributable (Amstrad permission); TR-DOS ROM loaded from a user-supplied file.
+
+## Status (2026-12-21)
+- Done: M1–M6 first pass.
+  - Z80 passes zexdoc/zexall, FUSE 1356/1356 and z80test 1.2a.
+  - Machine passes the 48K timing suite, including contention and floating bus.
+  - Tape: TAP, TZX and WAV play in real time; standard blocks also load instantly. .zip archives open directly.
+  - Disk: Beta 128 / TR-DOS with TRD and SCL images.
+  - App: Metal CRT shader.
+  - Headless runner: `swift run -c release zxrun --help`.
+- Next:
+  - Auto-type LOAD "" when a tape is opened, and auto-play for custom loaders (e.g. the TZX of Exolon).
+  - Interactive testing of the app (menus, keyboard, gamepad).
+  - Tuning the CRT on real demos.
+  - Signed/notarized .app.

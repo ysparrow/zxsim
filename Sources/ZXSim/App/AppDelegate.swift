@@ -253,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         Tab (hold) = turbo.  ⌥⌘K shows an on-screen keyboard.
         Left Option = joystick fire in joystick modes.
         Gamepads work as a Kempston joystick.
-        Drop .tap .tzx .wav .trd .scl .sna .z80 files on the window.
+        Drop .tap .tzx .wav .trd .scl .sna .z80 or .zip files on the window.
         """
         a.runModal()
     }

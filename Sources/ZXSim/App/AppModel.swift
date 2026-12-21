@@ -5,7 +5,7 @@ import ZXMachine
 /// Central coordinator: owns the emulator, audio, renderer, input and windows.
 @MainActor
 final class AppModel: NSObject, NSWindowDelegate {
-    static let fileExtensions: Set<String> = ["tap", "tzx", "wav", "trd", "scl", "sna", "z80"]
+    static let fileExtensions: Set<String> = ["tap", "tzx", "wav", "trd", "scl", "sna", "z80", "zip"]
     static let tapeExtensions: Set<String> = ["tap", "tzx", "wav"]
 
     var settings: CRTSettings {
@@ -158,7 +158,7 @@ final class AppModel: NSObject, NSWindowDelegate {
 
     func open(url: URL) {
         let ext = url.pathExtension.lowercased()
-        guard Self.fileExtensions.contains(ext) else { alert("Unsupported file type", "ZXSim opens .tap .tzx .wav .trd .scl .sna .z80 files."); return }
+        guard Self.fileExtensions.contains(ext) else { alert("Unsupported file type", "ZXSim opens .tap .tzx .wav .trd .scl .sna .z80 and .zip files."); return }
         guard let data = try? Data(contentsOf: url) else { alert("Could not read file", url.path); return }
         let name = url.lastPathComponent
         emulator.send(.loadFile(data, name: name) { [weak self] err in

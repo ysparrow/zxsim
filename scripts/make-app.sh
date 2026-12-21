@@ -15,7 +15,7 @@ if [ -d "$BIN/ZXSim_ZXSim.bundle" ]; then cp -R "$BIN/ZXSim_ZXSim.bundle" "$APP/
 # ROMs, if present in the repo (48.rom is freely distributable; trdos.rom is user-supplied).
 for r in 48.rom trdos.rom; do [ -f "roms/$r" ] && cp "roms/$r" "$APP/Contents/Resources/$r" || true; done
 
-EXTS="tap tzx wav trd scl sna z80"
+EXTS="tap tzx wav trd scl sna z80 zip"
 DOCS=""
 for e in $EXTS; do
   DOCS="$DOCS<dict><key>CFBundleTypeName</key><string>ZX Spectrum .$e file</string><key>CFBundleTypeExtensions</key><array><string>$e</string></array><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string></dict>"

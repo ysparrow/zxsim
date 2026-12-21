@@ -109,6 +109,57 @@ uint16_t zx_machine_pc(const ZXMachine *m);
 uint32_t zx_machine_frame_tstate(const ZXMachine *m);   /* T-state inside the frame */
 uint8_t zx_machine_border(const ZXMachine *m);
 
+/* ---- save states (.zxstate) ---------------------------------------------
+ * A complete, versioned, exact state of the machine: CPU, RAM, ULA latches,
+ * border, audio synthesiser tail, TR-DOS paging, the Beta 128 interface with
+ * all disks (modified sectors included), the tape (file bytes and exact
+ * playback position) and the framebuffer. After loading, the machine runs
+ * cycle-for-cycle identically to the one that was saved. Keyboard and
+ * joystick input is not part of the state. Format: docs/EMULATION.md.
+ * States are taken between frames. */
+#define ZX_THUMB_PNG 1                 /* ZXStateMeta.thumb_format */
+
+typedef struct ZXStateMeta {
+    const char    *title;              /* program name (UTF-8), may be NULL */
+    uint64_t       created;            /* Unix time in seconds, 0 = unknown */
+    uint32_t       thumb_format;       /* 0 = no thumbnail, else ZX_THUMB_* */
+    const uint8_t *thumb;              /* image bytes supplied by the app */
+    size_t         thumb_len;
+} ZXStateMeta;
+
+/* Returns the size needed; writes only if cap is large enough (call with
+ * out=NULL to query). meta may be NULL. Returns 0 on failure. */
+size_t zx_machine_save_state(ZXMachine *m, const ZXStateMeta *meta, uint8_t *out, size_t cap);
+
+/* Restores a state; the machine is unchanged if it fails. Emulation settings
+ * (fast load, auto tape, issue 2/3, Kempston, ...) keep their current values
+ * unless ZX_STATE_APPLY_SETTINGS is given, which restores the saved ones (what
+ * a bug-report replay wants). err may hold a warning on success (for example
+ * a different ROM). A state saved inside TR-DOS needs the TR-DOS ROM loaded. */
+#define ZX_STATE_APPLY_SETTINGS 1u
+int zx_machine_load_state(ZXMachine *m, const uint8_t *data, size_t len, char *err, size_t errlen);
+int zx_machine_load_state_ex(ZXMachine *m, const uint8_t *data, size_t len, unsigned flags,
+                             char *err, size_t errlen);
+
+/* Reads only the descriptive part of a state file (cheap: no RAM unpacking,
+ * no checksum). Pointers refer into `data`; title is not NUL-terminated. */
+typedef struct ZXStateInfo {
+    uint32_t       version;
+    uint64_t       created;
+    uint64_t       frames;             /* frames emulated when it was saved */
+    uint32_t       tstate;
+    uint16_t       pc;
+    int            has_tape;
+    int            trdos_paged;
+    uint32_t       drive_mask;         /* bit n: drive n holds a disk */
+    const char    *title;
+    size_t         title_len;
+    uint32_t       thumb_format;       /* 0 = none */
+    const uint8_t *thumb;
+    size_t         thumb_len;
+} ZXStateInfo;
+int zx_state_read_info(const uint8_t *data, size_t len, ZXStateInfo *info, char *err, size_t errlen);
+
 #ifdef __cplusplus
 }
 #endif

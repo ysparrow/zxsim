@@ -67,6 +67,16 @@ void zx_beta_sync(ZXBeta *b, uint64_t tstate);
 /* NOTE: zx_beta_insert may return 1 with a non-empty `err` containing a
  * warning (e.g. SCL checksum mismatch). */
 
+/* State serialisation (for save states). The blob holds every drive's disk
+ * model (including modified sectors and dirty flags), the interface and
+ * WD1793 registers and the command state machine with its event times (which
+ * are on the machine's monotonic T-state clock). Returns the size needed;
+ * writes only if cap is large enough (out may be NULL to query); 0 on failure. */
+size_t zx_beta_save_state(const ZXBeta *b, uint8_t *out, size_t cap);
+/* Replaces the whole state of `b` (disks included) with a saved one. On error
+ * `b` is left unchanged. Returns 1 on success. */
+int    zx_beta_load_state(ZXBeta *b, const uint8_t *data, size_t len, char *err, size_t errlen);
+
 #ifdef __cplusplus
 }
 #endif

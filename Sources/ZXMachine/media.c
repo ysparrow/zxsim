@@ -43,9 +43,10 @@ static int load_one(ZXMachine *m, const uint8_t *data, size_t len, const char *n
         }
         return 1;
     }
+    if (ext_is(name, "zxstate")) return zx_machine_load_state(m, data, len, err, el);
     if (ext_is(name, "sna")) return zx_snapshot_load_sna(m, data, len, err, el);
     if (ext_is(name, "z80")) return zx_snapshot_load_z80(m, data, len, err, el);
-    zxm_set_err(err, el, "Unsupported file type (expected tap, tzx, wav, trd, scl, sna, z80 or zip)");
+    zxm_set_err(err, el, "Unsupported file type (expected tap, tzx, wav, trd, scl, sna, z80, zxstate or zip)");
     return 0;
 }
 

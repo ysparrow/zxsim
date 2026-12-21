@@ -47,7 +47,7 @@ The Spectrum has 40 keys plus two shift keys: **CAPS SHIFT** and **SYMBOL SHIFT*
 | Delete (Backspace) | CAPS + 0 (DELETE) |
 | Esc | CAPS + SPACE (BREAK) |
 | Arrow keys | CAPS + 5/6/7/8 (cursor keys), or a joystick; see [Joystick](#joystick-and-gamepads) |
-| `, . / ; ' - = [ ] \` and their shifted forms | the same symbols, typed through SYMBOL SHIFT. For example, Shift+`'` gives `"` (SYMBOL+P). |
+| `, . / ; ' - = [ ] \` and their shifted forms | shortcuts for the same symbols, typed through SYMBOL SHIFT. For example, Shift+`'` gives `"` (the same as SYMBOL+P). |
 | Tab (hold) | warp speed while held |
 
 Symbol keys follow the US layout. On other layouts, a key gives the symbol printed at that position on a US keyboard.

@@ -16,7 +16,7 @@ swift run -c release ZXSim testdata/tap/BorderTrix.tap
 scripts/make-app.sh                              # build build/ZXSim.app
 ```
 
-The emulator boots to the © 1982 screen. Open a tape and type `LOAD ""`: press `J`, then `Shift`+`'` twice, then `Return`.
+The emulator boots to the © 1982 screen. Open a tape and type `LOAD ""`: press `J`, then SYMBOL SHIFT+`P` twice, then `Return`. SYMBOL SHIFT is **Right Shift** or **Control**; Left Shift is CAPS SHIFT.
 
 ## Documentation
 

@@ -24,6 +24,7 @@ let package = Package(
                           path: "Sources/ZXSim",
                           resources: [.copy("Resources")]),
 
+        .testTarget(name: "ZXSimTests", dependencies: ["ZXSim"], path: "Tests/ZXSimTests"),
         .testTarget(name: "Z80Tests", dependencies: ["Z80"], path: "Tests/Z80Tests"),
         .testTarget(name: "ZXTapeTests", dependencies: ["ZXTape"], path: "Tests/ZXTapeTests"),
         .testTarget(name: "ZXBetaTests", dependencies: ["ZXBeta"], path: "Tests/ZXBetaTests"),

@@ -45,6 +45,28 @@ void    zx_beta_out(ZXBeta *b, uint16_t port, uint8_t value, uint64_t tstate);
 /* For a drive activity LED: returns 1 if the motor/head is busy. */
 int  zx_beta_activity(const ZXBeta *b, int *drive);
 
+
+/* ---- additions (do not alter the contract above) ---------------------- */
+
+/* Insert an unformatted disk (all tracks empty; TR-DOS FORMAT writes them). */
+int  zx_beta_insert_blank(ZXBeta *b, int drive, int cylinders, int sides);
+/* Image geometry. Returns 0 if no disk. */
+int  zx_beta_geometry(const ZXBeta *b, int drive, int *cylinders, int *sides);
+/* Write protect (cleared by insert/eject). */
+void zx_beta_set_write_protect(ZXBeta *b, int drive, int wp);
+int  zx_beta_get_write_protect(const ZXBeta *b, int drive);
+/* Dirty tracking: is_dirty is whole-disk; clear after saving the export. */
+void zx_beta_clear_dirty(ZXBeta *b, int drive);
+int  zx_beta_track_dirty(const ZXBeta *b, int drive, int cyl, int side);
+/* Sector interleave used for images inserted afterwards (1..16, default 2,
+ * which gives the TR-DOS order 1,9,2,10,...). */
+void zx_beta_set_interleave(ZXBeta *b, int interleave);
+/* Advance the FDC to `tstate` without a port access (e.g. once per frame, so
+ * zx_beta_activity stays current). */
+void zx_beta_sync(ZXBeta *b, uint64_t tstate);
+/* NOTE: zx_beta_insert may return 1 with a non-empty `err` containing a
+ * warning (e.g. SCL checksum mismatch). */
+
 #ifdef __cplusplus
 }
 #endif

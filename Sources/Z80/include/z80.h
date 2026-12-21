@@ -121,8 +121,9 @@ typedef struct Z80 {
     uint8_t  iff2_read;       /* last instruction was LD A,I / LD A,R */
     /* 1 (default, set by z80_init): real-silicon X/Y (and for INxR/OTxR also
      * H/P) flag behaviour on the repeating iterations of LDIR/LDDR/CPIR/CPDR/
-     * INIR/INDR/OTIR/OTDR. 0: plain behaviour as in Fuse (used to run the
-     * FUSE test vectors, which do not model it). */
+     * INIR/INDR/OTIR/OTDR; MEMPTR = PC+1 on the repeating iterations of
+     * INIR/INDR/OTIR/OTDR (checked by z80memptr). 0: plain behaviour as in
+     * Fuse (used to run the FUSE test vectors, which do not model it). */
     uint8_t  block_quirks;
 } Z80;
 

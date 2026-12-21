@@ -147,8 +147,10 @@ final class FuseTests: XCTestCase {
     }
 
     /// With the real-silicon repeat flags enabled (default), only the repeating
-    /// block-instruction vectors may differ, and only in F (checked: nothing else).
+    /// block-instruction vectors may differ, and only in F and, for the repeating I/O block
+    /// instructions, in MEMPTR (real silicon sets MEMPTR = PC+1 when INxR/OTxR repeat; this is
+    /// what z80memptr.tap checks, while the old FUSE vectors keep BC+-1).
     func testFuseVectorsWithBlockQuirks() throws {
-        try runAll(quirks: true, allowedDiffs: ["edb2_1", "edb3_1", "edb9_2", "edbb_1"])
+        try runAll(quirks: true, allowedDiffs: ["edb2_1", "edb3_1", "edb9_2", "edbb_1", "edba_1"])
     }
 }

@@ -696,7 +696,7 @@ static void block_op(Z80 *c, unsigned y, unsigned z) {
         if (rep && RB) {
             cyc1n(c, c->hl, 5);
             c->pc = (uint16_t)(c->pc - 2);
-            if (c->block_quirks) io_repeat_flags(c, v);
+            if (c->block_quirks) { io_repeat_flags(c, v); c->wz = (uint16_t)(c->pc + 1); }
         }
         c->hl += step;
         break;
@@ -713,7 +713,7 @@ static void block_op(Z80 *c, unsigned y, unsigned z) {
         if (rep && RB) {
             cyc1n(c, c->bc, 5);
             c->pc = (uint16_t)(c->pc - 2);
-            if (c->block_quirks) io_repeat_flags(c, v);
+            if (c->block_quirks) { io_repeat_flags(c, v); c->wz = (uint16_t)(c->pc + 1); }
         }
         break;
     }

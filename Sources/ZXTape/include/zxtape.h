@@ -61,6 +61,15 @@ int zx_tape_next_edge(ZXTape *t, uint32_t max_tstates, uint32_t *elapsed);
 /* WAV decoding tuning: Schmitt-trigger hysteresis 0..1 (default 0.1). */
 void zx_tape_set_wav_hysteresis(ZXTape *t, float h);
 
+/* State serialisation (for save states). The blob holds the original file
+ * bytes and the exact playback position (block, pulse, WAV decoder). Returns
+ * the size needed; writes only if cap is large enough (out may be NULL to
+ * query); returns 0 on failure. */
+size_t  zx_tape_save_state(const ZXTape *t, uint8_t *out, size_t cap);
+/* Re-creates a tape from a blob made by zx_tape_save_state, positioned exactly
+ * where it was saved (playing or stopped). NULL on error (err filled). */
+ZXTape *zx_tape_load_state(const uint8_t *data, size_t len, char *err, size_t errlen);
+
 #ifdef __cplusplus
 }
 #endif

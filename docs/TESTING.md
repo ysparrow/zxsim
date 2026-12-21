@@ -17,8 +17,11 @@ Use `-c release` for the long runs; they are 5–10× slower in debug.
 | `ZXTapeTests` | 53 tests: TAP/TZX pulse timings, all playable TZX blocks, loops/jumps/calls, CSW RLE and Z-RLE, WAV formats, and round trips from WAV to bytes with noise, DC offset, filtering and inverted polarity, using a ROM-like loader model. |
 | `ZXBetaTests` | 36 tests: the WD1793 driven through its ports with a simulated clock. Covers restore/seek/step, read/write sector (single and multi), read address/track, write track (format), force interrupt, lost data, write protect, SCL→TRD conversion and TRD export. |
 | `ZXMachineTests` | Boot screen, framebuffer, FLASH, keyboard/EAR, Kempston, floating bus, multicolour stability, beeper frequency and buffering, `.z80` round trip, tape fast/real-time loading, WAV, ZIP, the 48K timing suite, TR-DOS boot/catalogue/run, and disk write then read back. |
+| `SaveStateTests`, `BetaStateTests`, `TapeStateTests` | Save states: the machine continues cycle-for-cycle after a load (real-time tape load mid-block, beeper, TR-DOS reading a disk), modified disks and TR-DOS paging survive, corrupt and truncated files are rejected without changing the machine; FDC and tape position round trips at many cut points. |
 | `SlowTests` (`ZXSLOW=1`) | z80test 1.2a (z80full, z80doc, z80flags, z80docflags, z80ccf, z80memptr) and the Woodmass tests on the real ROM; real-time loading of Exolon. |
-| `ZXSimTests` | App units: key mapping, audio ring buffer, frame mailbox, settings. |
+| `ZXSimTests` | App units: key mapping, audio ring buffer, frame mailbox, settings, the States folder (names, listing, quick-load choice, thumbnails). |
+
+A `.zxstate` can be given on the command line like any other file, so `ZXSIM_SNAPSHOT` shows a loaded state.
 
 Tests that need `games/` (your own files, not in git) or `roms/trdos.rom` (not in git; see [BUILDING.md](BUILDING.md#roms)) are skipped when the file is missing.
 
@@ -49,6 +52,10 @@ For the CRT shader, run the app with test hooks:
 | `ZXSIM_ALLOW_NO_ROM=1` | run with a blank ROM |
 | `ZXSIM_NO_AUDIO=1` | no audio device; paced by the wall clock |
 | `ZXSIM_DEBUG=1` | print fps, audio level and frame timing every second |
+| `ZXSIM_STATES_DIR=/path` | use another States folder (instead of `~/Library/Application Support/ZXSim/States`) |
+| `ZXSIM_QUICKSAVE_AFTER=s` / `ZXSIM_QUICKLOAD_AFTER=s` | do File → Save State / Load State after s seconds |
+| `ZXSIM_STATES_SNAPSHOT=/path.png` `ZXSIM_STATES_SNAPSHOT_AFTER=s` | open the States window and save its picture |
+| `ZXSIM_AUTOSAVE=1` / `ZXSIM_AUTORESUME=1` | force auto-save on quit on (not stored), and resume at launch without asking |
 
 Example:
 ```sh

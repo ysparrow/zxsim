@@ -12,8 +12,10 @@ usage: zxrun [options]
   --rom FILE            48K ROM (default roms/48.rom)
   --trdos FILE          TR-DOS ROM (default roms/trdos.rom if present)
   --frames N            number of frames to run (default 100)
-  --load FILE           load a tap/tzx/wav/trd/scl/sna/z80/zip before frame 0
+  --load FILE           load a tap/tzx/wav/trd/scl/sna/z80/zxstate/zip before frame 0
   --load-at F:FILE      load a file at frame F
+                        (a .zxstate restores the saved settings too: fast load, issue 2, ...;
+                         options you give explicitly, such as --no-fast-load, still win)
   --trdos-boot          reset into TR-DOS at frame 0 (after loading)
   --no-auto-trdos       do not reset into TR-DOS when a disk is loaded
   --auto-load           when a tape is loaded: reset and type LOAD "" automatically
@@ -33,6 +35,7 @@ usage: zxrun [options]
   --stop-on TEXT        stop as soon as TEXT appears on the screen
   --wav FILE            write the audio (48 kHz mono 16-bit)
   --save-z80 F:FILE     save a .z80 v3 snapshot after frame F
+  --save-state F:FILE   save a complete .zxstate (exact state, replayable) after frame F
   --save-disk FILE      export drive A as .trd at the end
   --poke-at F:ADDR=VAL  poke memory right before frame F
   --peek ADDR[:N]       print N bytes (default 1) of memory at the end
@@ -70,6 +73,9 @@ struct Opt {
     var stopOn: String? = nil
     var wav: String? = nil
     var saveZ80: [(Int, String)] = []
+    var saveState: [(Int, String)] = []
+    /// settings given on the command line (they override the ones stored in a loaded .zxstate)
+    var explicit: Set<String> = []
     var pokes: [(Int, Int)] = []
     var borderTrace: Int? = nil
     var quiet = false
@@ -103,14 +109,14 @@ func parseArgs() -> Opt {
         case "--load": o.loads.append(next(k))
         case "--load-at": o.loadAt.append(split(next(k), k))
         case "--trdos-boot": o.trdosBoot = true
-        case "--no-auto-trdos": o.autoTrdos = false
-        case "--auto-load": o.autoLoad = true
-        case "--no-fast-load": o.fastLoad = false
-        case "--no-kempston": o.kempston = false
-        case "--issue2": o.issue3 = false
-        case "--no-auto-tape": o.autoTape = false
+        case "--no-auto-trdos": o.autoTrdos = false; o.explicit.insert(k)
+        case "--auto-load": o.autoLoad = true; o.explicit.insert(k)
+        case "--no-fast-load": o.fastLoad = false; o.explicit.insert(k)
+        case "--no-kempston": o.kempston = false; o.explicit.insert(k)
+        case "--issue2": o.issue3 = false; o.explicit.insert(k)
+        case "--no-auto-tape": o.autoTape = false; o.explicit.insert(k)
         case "--play-at": o.playAt.append(Int(next(k)) ?? 0)
-        case "--tape-sound": o.tapeSound = true
+        case "--tape-sound": o.tapeSound = true; o.explicit.insert(k)
         case "--type": o.types.append(split(next(k), k))
         case "--hold": o.hold = Int(next(k)) ?? 4
         case "--gap": o.gap = Int(next(k)) ?? 3
@@ -121,6 +127,7 @@ func parseArgs() -> Opt {
         case "--stop-on": o.stopOn = next(k)
         case "--wav": o.wav = next(k)
         case "--save-z80": o.saveZ80.append(split(next(k), k))
+        case "--save-state": o.saveState.append(split(next(k), k))
         case "--poke": let v = next(k).split(separator: "=").map(String.init); if v.count == 2 { o.pokes.append((num(v[0]), num(v[1]))) }
         case "--border-trace": o.borderTrace = Int(next(k)) ?? 0
         case "--tape-info": o.tapeInfo = true
@@ -203,21 +210,29 @@ let palette: [UInt32] = {
     return p
 }()
 
-func writePNG(_ fb: UnsafePointer<UInt8>, to path: String) {
+func pngData(_ fb: UnsafePointer<UInt8>) -> Data? {
     let w = Int(ZX_SCREEN_W), h = Int(ZX_SCREEN_H)
     var px = [UInt32](repeating: 0, count: w * h)
     for i in 0..<(w * h) { px[i] = palette[Int(fb[i] & 15)] }
     let cs = CGColorSpaceCreateDeviceRGB()
+    let out = NSMutableData()
     let ok: Bool = px.withUnsafeMutableBytes { raw in
         guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: cs,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
               let img = ctx.makeImage(),
-              let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, UTType.png.identifier as CFString, 1, nil)
+              let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil)
         else { return false }
         CGImageDestinationAddImage(dest, img, nil)
         return CGImageDestinationFinalize(dest)
     }
-    if !ok { FileHandle.standardError.write("failed to write \(path)\n".data(using: .utf8)!) }
+    return ok ? out as Data : nil
+}
+
+func writePNG(_ fb: UnsafePointer<UInt8>, to path: String) {
+    guard let d = pngData(fb), (try? d.write(to: URL(fileURLWithPath: path))) != nil else {
+        FileHandle.standardError.write("failed to write \(path)\n".data(using: .utf8)!)
+        return
+    }
 }
 
 func writeWAV(_ samples: [Float], rate: Int, to path: String) {
@@ -282,12 +297,33 @@ zx_machine_set_kempston_enabled(m, o.kempston ? 1 : 0)
 zx_machine_set_issue3(m, o.issue3 ? 1 : 0)
 zx_machine_set_tape_sound(m, o.tapeSound ? 1 : 0)
 
+func cstr(_ a: [CChar]) -> String { String(decoding: a.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self) }
+
+/// Settings given on the command line win over those a .zxstate brings along.
+func reapplyExplicitSettings() {
+    if o.explicit.contains("--no-fast-load") { zx_machine_set_fast_load(m, 0) }
+    if o.explicit.contains("--no-auto-tape") { zx_machine_set_auto_tape(m, 0) }
+    if o.explicit.contains("--no-auto-trdos") { zx_machine_set_auto_trdos(m, 0) }
+    if o.explicit.contains("--auto-load") { zx_machine_set_auto_load(m, 1) }
+    if o.explicit.contains("--no-kempston") { zx_machine_set_kempston_enabled(m, 0) }
+    if o.explicit.contains("--issue2") { zx_machine_set_issue3(m, 0) }
+    if o.explicit.contains("--tape-sound") { zx_machine_set_tape_sound(m, 1) }
+}
+
+nonisolated(unsafe) var stateTitle = "zxrun"
 func load(_ path: String) {
     let d = readFile(path)
     var err = [CChar](repeating: 0, count: 256)
-    let ok = d.withUnsafeBufferPointer { zx_machine_load_file(m, $0.baseAddress, d.count, (path as NSString).lastPathComponent, &err, 256) }
-    let msg = String(cString: err)
+    let name = (path as NSString).lastPathComponent
+    let isState = path.lowercased().hasSuffix(".zxstate")
+    let ok = d.withUnsafeBufferPointer { p -> Int32 in
+        isState ? zx_machine_load_state_ex(m, p.baseAddress, d.count, UInt32(ZX_STATE_APPLY_SETTINGS), &err, 256)
+                : zx_machine_load_file(m, p.baseAddress, d.count, name, &err, 256)
+    }
+    let msg = cstr(err)
     if ok == 0 { die("load \(path) failed: \(msg)") }
+    if isState { reapplyExplicitSettings() }
+    stateTitle = (name as NSString).deletingPathExtension
     if !o.quiet { print("loaded \(path)" + (msg.isEmpty ? "" : " (\(msg))")) }
 }
 for p in o.loads { load(p) }
@@ -339,6 +375,24 @@ for f in 1...max(1, o.frames) {
         var buf = [UInt8](repeating: 0, count: n)
         _ = zx_machine_save_z80(m, &buf, n)
         try? Data(buf).write(to: URL(fileURLWithPath: p))
+    }
+    for (fr, p) in o.saveState where fr == f {
+        let png = pngData(fb)
+        var buf: [UInt8] = []
+        var meta = ZXStateMeta()
+        meta.created = UInt64(Date().timeIntervalSince1970)
+        stateTitle.withCString { title in
+            meta.title = title
+            let write = { (thumb: UnsafePointer<UInt8>?, count: Int) in
+                meta.thumb = thumb; meta.thumb_len = count; meta.thumb_format = thumb == nil ? 0 : UInt32(ZX_THUMB_PNG)
+                let n = zx_machine_save_state(m, &meta, nil, 0)
+                buf = [UInt8](repeating: 0, count: n)
+                if n > 0 { _ = zx_machine_save_state(m, &meta, &buf, n) }
+            }
+            if let png { png.withUnsafeBytes { write($0.bindMemory(to: UInt8.self).baseAddress, png.count) } } else { write(nil, 0) }
+        }
+        if buf.isEmpty || (try? Data(buf).write(to: URL(fileURLWithPath: p))) == nil { die("could not save state to \(p)") }
+        if !o.quiet { print("saved state \(p) (\(buf.count) bytes) after frame \(f)") }
     }
     if o.texts.contains(f) {
         print("--- screen text at frame \(f) ---")

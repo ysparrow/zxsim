@@ -5,7 +5,7 @@ import ZXMachine
 /// Central coordinator: owns the emulator, audio, renderer, input and windows.
 @MainActor
 final class AppModel: NSObject, NSWindowDelegate {
-    static let fileExtensions: Set<String> = ["tap", "tzx", "wav", "trd", "scl", "sna", "z80", "zip"]
+    nonisolated static let fileExtensions: Set<String> = ["tap", "tzx", "wav", "trd", "scl", "sna", "z80", "zxstate", "zip"]
     static let tapeExtensions: Set<String> = ["tap", "tzx", "wav"]
 
     var settings: CRTSettings {
@@ -41,6 +41,7 @@ final class AppModel: NSObject, NSWindowDelegate {
     var settingsPanel: SettingsPanel!
     let tapeWindow = TapeBlockWindow()
     let keyboardOverlay = KeyboardOverlay()
+    lazy var states = StateManager(model: self)
     var status = EmuStatus()
     private(set) var paused = false
     private(set) var turboToggled = false
@@ -178,7 +179,8 @@ final class AppModel: NSObject, NSWindowDelegate {
 
     func open(url: URL) {
         let ext = url.pathExtension.lowercased()
-        guard Self.fileExtensions.contains(ext) else { alert("Unsupported file type", "ZXSim opens .tap .tzx .wav .trd .scl .sna .z80 and .zip files."); return }
+        guard Self.fileExtensions.contains(ext) else { alert("Unsupported file type", "ZXSim opens .tap .tzx .wav .trd .scl .sna .z80 .zxstate and .zip files."); return }
+        if ext == "zxstate" { states.load(url: url); return }
         guard let data = try? Data(contentsOf: url) else { alert("Could not read file", url.path); return }
         let name = url.lastPathComponent
         emulator.send(.loadFile(data, name: name) { [weak self] err in
@@ -186,6 +188,7 @@ final class AppModel: NSObject, NSWindowDelegate {
                 guard let self else { return }
                 if let err { self.alert("Could not open \(name)", err) } else {
                     NSDocumentController.shared.noteNewRecentDocumentURL(url)
+                    self.states.programOpened(file: name)
                     if ext == "trd" || ext == "scl" { self.diskURLs[0] = url }
                 }
             }

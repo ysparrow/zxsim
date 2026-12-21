@@ -1,0 +1,105 @@
+# zxrun: headless runner
+
+`zxrun` runs the emulator with no window and no sound device, as fast as the CPU allows. On an Intel Mac that is about 60× real time. It can load files, type keys at given frames, save screenshots and audio, and read the text off the Spectrum screen. Use it for testing, debugging, regression checks and batch jobs.
+
+```sh
+swift run -c release zxrun --help
+# or build once and call the binary directly
+swift build -c release --product zxrun && .build/release/zxrun --help
+```
+
+Frames are counted from 1. One frame is 69888 T-states, 1/50.08 s.
+
+## Options
+
+| Option | Meaning |
+|---|---|
+| `--rom FILE` | 48K ROM (default `roms/48.rom`) |
+| `--trdos FILE` | TR-DOS ROM (default `roms/trdos.rom` if present) |
+| `--frames N` | number of frames to run (default 100) |
+| `--load FILE` | load a tap/tzx/wav/trd/scl/sna/z80/zip before frame 0 |
+| `--load-at F:FILE` | load a file at frame F |
+| `--trdos-boot` | reset into TR-DOS at frame 0, after loading |
+| `--no-auto-trdos` | don't reset into TR-DOS when a disk is loaded |
+| `--no-fast-load` | real-time tape loading, with no ROM trap |
+| `--no-auto-tape` | don't start the tape automatically |
+| `--play-at F` | press PLAY on the tape at frame F |
+| `--tape-sound` | mix the tape signal into the audio |
+| `--no-kempston` | remove the Kempston interface (needed by the timing tests) |
+| `--issue2` | ULA issue 2 EAR behaviour |
+| `--type F:TEXT` | type keys starting at frame F (see below) |
+| `--hold N` / `--gap N` | frames a key is held (default 4) / released between keys (default 6; the ROM needs ≥5 to see a repeated key) |
+| `--shot F:FILE.png` | screenshot after frame F (raw palette, full border, 352×296) |
+| `--shot-every N:PREFIX` | write `PREFIX-<frame>.png` every N frames |
+| `--text F` | print the screen text after frame F (`end` = last frame) |
+| `--text-every N` | print the screen text every N frames, when it changed |
+| `--auto-scroll` | answer the ROM "scroll?" prompt |
+| `--stop-on TEXT` | stop as soon as TEXT appears on the screen |
+| `--wav FILE` | write the audio (48 kHz, mono, 16-bit) |
+| `--save-z80 F:FILE` | save a `.z80` v3 snapshot after frame F |
+| `--save-disk FILE` | export drive A as `.trd` at the end |
+| `--poke ADDR=VAL` / `--poke-at F:ADDR=VAL` | write memory before frame 0 / before frame F (decimal or `0x..`) |
+| `--peek ADDR[:N]` | print N bytes of memory at the end |
+| `--border-trace F` | print the border colour per frame from frame F |
+| `--tape-info` | print the tape block list and state at the end |
+| `--quiet` | less output |
+
+## Typing keys
+
+`TEXT` is a list of tokens separated by spaces:
+- `ENTER`, `SPACE`, `CAPS`, `SYMBOL`;
+- chords such as `SYMBOL+P` or `CAPS+1`;
+- any other word is typed one character at a time. Letters and digits are plain keys; punctuation goes through SYMBOL SHIFT, so `"` is SYMBOL+P.
+
+The BASIC keyword rules apply: in K mode `J` gives `LOAD`. See the [user guide](USER_GUIDE.md#typing-on-a-spectrum).
+
+## Screen text
+
+`--text` reads the 32×24 character grid by matching each 8×8 cell against the ROM font at 0x3D00, and prints the matches as text. Cells that don't match a character are shown as spaces. This is how the test suites below are checked.
+
+## Examples
+
+Boot and read the copyright line:
+```sh
+zxrun --frames 120 --text end
+```
+
+Load a tape instantly and take a screenshot:
+```sh
+zxrun --load testdata/tap/BorderTrix.tap --type '150:J"" ENTER' --frames 700 --shot 700:bordertrix.png
+```
+
+Real-time load with tape sound, saving the audio:
+```sh
+zxrun --load games/Exolon.tap.zip --no-fast-load --tape-sound --type '150:J"" ENTER' \
+      --frames 15000 --shot-every 1000:exo --wav exolon-load.wav
+```
+
+Tape with a custom loader (press Play yourself):
+```sh
+zxrun --load 'games/Exolon(ErbeSoftwareS.A.).tzx.zip' --type '150:J"" ENTER' --play-at 200 --frames 12000 --shot 12000:exo.png
+```
+
+Run Patrik Rak's z80full test and stop when it finishes:
+```sh
+zxrun --no-kempston --load testdata/tests/z80test-1.2a/z80full.tap --type '150:J"" ENTER' \
+      --auto-scroll --stop-on 'Result:' --frames 200000 --text end
+```
+
+48K timing suite (a snapshot; ENTER runs all tests). It ends with "All Tests Complete 100% Pass":
+```sh
+zxrun --no-kempston --load testdata/tests/timing_tests_48k_v1.0.z80 --type '250:ENTER' \
+      --auto-scroll --stop-on 'Press any' --frames 60000 --text end
+```
+
+TR-DOS: catalogue a disk, then run a program. TR-DOS needs about 500 frames to reach the `A>` prompt, because the drive head first steps back to track 0. File names are case-sensitive, so capitals are typed with `CAPS+`:
+```sh
+zxrun --load testdata/trd/TR-DOSNavigatorV0.73b.trd --type '600:K ENTER' --frames 800 --text end
+zxrun --load testdata/trd/TR-DOSNavigatorV0.73b.trd \
+      --type '600:R " CAPS+T CAPS+R CAPS+D CAPS+N 073b " ENTER' --frames 2500 --shot 2500:nav.png
+```
+
+Save a snapshot for later use, for example in the app:
+```sh
+zxrun --load games/Exolon.tap.zip --type '150:J"" ENTER' --frames 900 --save-z80 899:exolon.z80
+```

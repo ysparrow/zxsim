@@ -1,0 +1,124 @@
+# Emulation internals
+
+This page describes how ZXSim models the 48K hardware and why demos that depend on exact timing work. Times are in T-states at 3.5 MHz.
+
+## Frame
+
+| Value | 48K |
+|---|---|
+| T-states per line | 224 (128 paper fetch + 96 border and retrace) |
+| Lines per frame | 312 (64 above the paper, 192 paper, 56 below) |
+| T-states per frame | 69888, 50.08 Hz |
+| INT | asserted for 32 T from frame start (T 0–31) |
+| Pixels per T-state | 2 |
+
+`zx_machine_run_frame` runs the CPU until T ≥ 69888, then subtracts 69888. An instruction that runs past the end carries its extra T-states into the next frame.
+
+## CPU (Sources/Z80)
+
+The core is a cycle-exact NMOS Z80: every documented and undocumented opcode, with the undocumented X/Y flags, MEMPTR, the SCF/CCF Q quirk, R refresh and the real-silicon flag effects of repeating block instructions.
+
+Each instruction performs its bus cycles in Fuse order. Before every memory-type cycle on address A, including the 1-T internal cycles that put IR, PC, HL and so on on the bus, the CPU calls `mem_delay(A, t)` and adds the wait states it returns.
+
+I/O cycles follow the 48K ULA pattern:
+
+| Port | Pattern |
+|---|---|
+| high byte in 0x40–0x7F, bit 0 = 0 | C:1, C:3 |
+| high byte in 0x40–0x7F, bit 0 = 1 | C:1, C:1, C:1, C:1 |
+| other high byte, bit 0 = 0 | N:1, C:3 |
+| other high byte, bit 0 = 1 | N:4 |
+
+C means a contended phase, N an uncontended one. The `in`/`out` callbacks run after the first phase.
+
+Interrupt acceptance takes 13 T for IM1 and 19 T for IM2, which reads its vector from `(I<<8)|0xFF`. The full convention is in `Sources/Z80/include/z80.h`.
+
+## Contention
+
+A cycle on 0x4000–0x7FFF is delayed when it starts during the paper fetch. The delay follows the pattern 6, 5, 4, 3, 2, 1, 0, 0 for each 8-T group, beginning at T = 14335 + 224·line for the 192 paper lines, over the first 128 T of each line. The delays come from a precomputed table indexed by T-state.
+
+## ULA video: the racing beam
+
+The renderer never draws a whole frame at once. It keeps a "rendered up to T" pointer and catches up before:
+- any `OUT` to port 0xFE (border change);
+- any CPU write to 0x4000–0x5AFF (screen memory);
+- the end of the frame.
+
+Everything the CPU changes therefore shows up exactly where the beam is at that moment.
+
+### Paper
+- The ULA fetches each 16-pixel pair of character cells as four bytes on consecutive T-states, in the order bitmap, attr, bitmap+1, attr+1, followed by 4 idle T.
+- The fetch for paper line y, group g starts at `14338 + 224·y + 8·g`.
+- The fetched bytes are latched, and the first paper pixel appears 2 T later, at T = 14340.
+- A write to a cell before its fetch time changes this line; a write after it appears from the next line. That difference is what makes multicolour work.
+
+### Border
+- The border colour is sampled on a 4-T (8-pixel) grid.
+- A border write takes effect 3 T after the `OUT` callback and starts at the next 4-T boundary.
+- Border stripes from loaders and BorderTrix-style effects are therefore exact and stable from frame to frame.
+
+### Framebuffer
+- The framebuffer is 352×296 palette indices: 48 px of border left and right, 48 lines above the paper and 56 below. This is what a typical TV shows.
+- Index bits 0–2 are the colour (blue, red, green) and bit 3 is BRIGHT.
+- FLASH swaps ink and paper every 16 frames.
+
+### Calibration
+The constants 14335, 14338, the fetch lead of 2 and the border delay of 3 were chosen so that the 48K timing suite passes, including floating-bus tests 35–37. They are not measured on real hardware.
+
+## Floating bus
+
+A read from a port that no device answers returns what the ULA is putting on the data bus at that T-state:
+- during the paper fetch, the bitmap and attribute bytes in fetch order, or 0xFF in the idle T;
+- 0xFF otherwise.
+
+The sample is taken at the last T of the I/O cycle. Programs that synchronise to the beam this way see the same values as on a real 48K.
+
+## Ports
+
+| Port | Read | Write |
+|---|---|---|
+| 0xFE (bit 0 = 0) | keyboard rows selected by the high byte (ANDed), bit 6 = EAR, bits 5 and 7 = 1 | bits 0–2 border, bit 3 MIC, bit 4 EAR/beeper |
+| 0x1F (A5 = 0), Kempston | joystick bits: 0 R, 1 L, 2 D, 3 U, 4 fire | – |
+| 0x1F/3F/5F/7F/FF, only while TR-DOS is paged | WD1793 registers / Beta system register | same |
+| anything else | floating bus | ignored |
+
+With no tape signal, EAR follows the last value written to bit 4 (issue 3 board). Issue 2 behaviour can be selected through the API.
+
+## Audio
+
+Beeper (EAR), MIC and the tape input are level changes with exact T-state timestamps. They are synthesised with band-limited steps:
+- a 24-tap Blackman-windowed sinc, with 256 sub-sample phases, into an accumulator;
+- a one-pole DC-blocking filter;
+- output at the device sample rate (about 958 samples per frame at 48 kHz).
+
+There is therefore no aliasing even for very high-pitched beeper music. The app plays the samples through AVAudioEngine and paces emulation by how full the audio buffer is, which keeps the frame rate at 50.08 Hz without drift.
+
+## Tape (Sources/ZXTape)
+
+- Every format becomes a lazily generated list of pulses in T-states; nothing is expanded in memory.
+  - TAP uses the ROM timings: pilot 2168 T (8063 or 3223 pulses), sync 667/735 T, bits 855/1710 T, and a 1 s pause.
+  - TZX 1.20 supports all playable blocks: turbo, pure tone, pulse sequences, pure data, direct recording, CSW, generalised data, pauses, loops, jumps, calls, stop and set-level.
+  - WAV goes through a DC-removing, peak-following Schmitt trigger with sub-sample edge times.
+- The machine advances the tape on every read of port 0xFE and at the end of each frame.
+- **Fast load:** when the CPU reaches the ROM's LD-BYTES routine at 0x056B and the next block uses standard timing, the whole block is copied in at once. IX, DE, the flags and the carry flag are set as the ROM would, and the CPU returns to the caller.
+- **Auto tape:** starts the tape when LD-BYTES runs, and stops it after about 100 frames without EAR reads.
+
+## Disk (Sources/ZXBeta)
+
+- The WD1793 is modelled as a timed state machine.
+  - It evaluates lazily, whenever the CPU accesses a port.
+  - It implements every command type, the step rates, the 15 ms head settle and the index pulse, with the disk rotating at 300 rpm (700000 T per turn).
+  - A data byte is ready every 112 T (32 µs, MFM). A byte the CPU fails to take in time sets Lost Data.
+- Each disk is stored as tracks of sectors with ID fields and CRCs.
+  - TR-DOS images are 16 sectors of 256 bytes per track, interleaved 1, 9, 2, 10, and so on.
+  - The size and side count come from the file size and the disk-type byte in sector 9 of track 0.
+- TR-DOS paging:
+  - The TR-DOS ROM replaces the 48K ROM when the CPU fetches an opcode from 0x3D00–0x3DFF.
+  - It is paged out again on an opcode fetch at 0x4000 or above.
+  - The Beta ports respond only while it is paged in.
+
+## Snapshots and archives
+
+- `.sna` (48K) and `.z80` versions 1–3 are supported. For v3 files the frame T-state is restored using the Fuse formula.
+- `.z80` v3 snapshots can be saved through the API and `zxrun`.
+- The `.zip` reader supports stored and deflate entries, and shares its inflate code with the tape module.

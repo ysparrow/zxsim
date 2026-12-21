@@ -1,0 +1,208 @@
+# ZXSim user guide
+
+- [Starting](#starting)
+- [Opening files](#opening-files)
+- [Keyboard](#keyboard)
+- [Typing on a Spectrum](#typing-on-a-spectrum)
+- [Tapes](#tapes)
+- [Disks (Beta 128 / TR-DOS)](#disks-beta-128--tr-dos)
+- [Snapshots](#snapshots)
+- [Joystick and gamepads](#joystick-and-gamepads)
+- [Display and CRT emulation](#display-and-crt-emulation)
+- [Speed, pause and sound](#speed-pause-and-sound)
+- [Menu reference](#menu-reference)
+- [Where settings are stored](#where-settings-are-stored)
+- [Limitations](#limitations)
+
+## Starting
+
+Run `swift run -c release ZXSim`, or open `build/ZXSim.app` (see [BUILDING.md](BUILDING.md)). The machine boots to the "© 1982 Sinclair Research Ltd" screen. The window title and a small status line show the frame rate (50 fps), the tape state, the disk drive LEDs and the audio buffer level. **Display → Show Status Overlay** hides them.
+
+## Opening files
+
+There are several ways to open a file:
+- **File → Open…** (⌘O)
+- drag the file onto the window
+- **File → Open Recent**
+- pass it on the command line: `ZXSim file.tap`
+- in Finder, **Open With → ZXSim** (app bundle only)
+
+| Type | What happens |
+|---|---|
+| `.tap` `.tzx` `.wav` | The tape is inserted, stopped and rewound. Type `LOAD ""` to load it (see [Tapes](#tapes)). |
+| `.trd` `.scl` | The disk goes into drive A and the machine resets into TR-DOS (needs `trdos.rom`). |
+| `.sna` `.z80` | 48K snapshot: the program continues immediately. 128K snapshots are rejected. |
+| `.zip` | Opens the archive and loads the best file inside, in this order: tzx > tap > trd > scl > z80 > sna > wav. |
+
+## Keyboard
+
+The Spectrum has 40 keys plus two shift keys: **CAPS SHIFT** and **SYMBOL SHIFT**. The Mac keyboard is mapped by physical key position.
+
+| Mac key | Spectrum |
+|---|---|
+| Letters, digits, Space, Return | same keys |
+| Left Shift | CAPS SHIFT |
+| Right Shift, Control, Right Option | SYMBOL SHIFT |
+| Left Option | SYMBOL SHIFT. With Kempston arrows it is Kempston fire; with Cursor-joystick arrows it is `0` (fire). |
+| Delete (Backspace) | CAPS + 0 (DELETE) |
+| Esc | CAPS + SPACE (BREAK) |
+| Arrow keys | CAPS + 5/6/7/8 (cursor keys), or a joystick; see [Joystick](#joystick-and-gamepads) |
+| `, . / ; ' - = [ ] \` and their shifted forms | the same symbols, typed through SYMBOL SHIFT. For example, Shift+`'` gives `"` (SYMBOL+P). |
+| Tab (hold) | warp speed while held |
+
+Symbol keys follow the US layout. On other layouts, a key gives the symbol printed at that position on a US keyboard.
+
+**Machine → Show Spectrum Keyboard** (⌥⌘K) opens a picture of the keyboard. Click a key to press it. Clicking CAPS or SYMBOL SHIFT locks it until the next key, which is handy for keywords.
+
+## Typing on a Spectrum
+
+The 48K BASIC enters whole keywords with single keys. The cursor letter shows the mode:
+- **K** (keyword): at the start of a line, a letter gives its keyword. For example, `J` = `LOAD`, `R` = `RUN`, `P` = `PRINT`, `L` = `LET`, `K` = `LIST`.
+- **L** (letters): after a keyword, keys type letters.
+- **E** (extended): press CAPS and SYMBOL together (Left Shift + Right Shift) for the keywords printed above and below the keys.
+
+Useful sequences:
+
+| You want | Press |
+|---|---|
+| `LOAD ""` | `J`, Shift+`'`, Shift+`'`, Return |
+| `RUN` | `R`, Return |
+| `BORDER 1` | `B`, `1`, Return |
+| Stop a BASIC program | Esc (BREAK) |
+| Enter TR-DOS from BASIC | `RANDOMIZE USR 15616`: `T` (RANDOMIZE), then Left+Right Shift for E mode, `L` (USR), `15616`, Return |
+
+## Tapes
+
+### Loading
+1. Open a `.tap`, `.tzx`, `.wav` or a `.zip` that contains one.
+2. Type `LOAD ""` and Return.
+
+With **Machine → Fast Load (ROM trap)** on (the default), standard-speed blocks load instantly. Anything else plays in real time with the loading stripes in the border: turbo loaders, custom loaders, WAV recordings. Hold **Tab** to speed a real-time load up.
+
+**Machine → Auto Tape Start** (on by default) presses Play when the ROM loading routine runs. It stops the tape again about 2 seconds after the program stops reading it. Some programs bring their own loader that doesn't go through the ROM (for example the Erbe `.tzx` of Exolon). If the border stops flashing and nothing happens, press **Tape → Play / Stop** (⌘J) yourself.
+
+### Tape controls
+- **Tape → Play / Stop** (⌘J) and **Tape → Rewind** (⇧⌘J).
+- **Tape → Block List…** (⌥⌘L) lists the blocks, such as "Standard: Program: EXOLON", "Turbo data 6912 bytes" or "Pause 1000 ms", and highlights the current one. Double-click a block to move the tape there.
+- **File → Eject Tape**.
+- **Machine → Tape Sound** lets you hear the tape while it loads.
+
+### WAV recordings
+Any PCM or float WAV works: 8–32 bit, mono or stereo, any sample rate. The decoder removes DC offset and adapts to the volume. Normalise very quiet recordings and avoid heavy noise reduction or MP3 conversion. Recordings at 22 kHz and above are reliable.
+
+Saving to tape (`SAVE`) is not supported.
+
+## Disks (Beta 128 / TR-DOS)
+
+The Beta 128 interface with TR-DOS is emulated with four drives (A–D). It needs `trdos.rom`; **File → Load TR-DOS ROM…** loads a different one.
+
+- **Opening a disk** (File → Open, drag and drop, or from a zip) puts it in drive A and resets into TR-DOS, which shows the `A>` prompt.
+- **File → Insert Disk → Drive A–D…** inserts a disk without resetting, so you can change disks while a program runs.
+- **File → Eject Disk** ejects a drive.
+- **File → Save Disk As (TRD)** writes a drive's current contents, including your changes, to a `.trd` file. Changes are kept in memory until you save; the original file is never modified. When you quit with unsaved disk changes, the app asks first.
+- `.scl` images are converted to a full 80-track double-sided TRD on load.
+
+TR-DOS takes about 10 seconds to show the `A>` prompt after a reset, because the drive head first steps back to track 0. At the prompt, keyword entry works as in BASIC. File names are case-sensitive.
+
+| Command | Keys | Effect |
+|---|---|---|
+| `LIST` | `K`, Return | show the catalogue with disk details |
+| `CAT` | Left+Right Shift (E mode), then Right Shift+`9`, Return | show the catalogue |
+| `RUN` | `R`, Return | run the program named `boot` |
+| `RUN "name"` | `R`, Shift+`'`, name, Shift+`'`, Return | run a BASIC program |
+| `LOAD "name"` | `J`, … | load a BASIC program |
+| `SAVE "name"` | `S`, … | save the BASIC program in memory |
+
+The drive LED in the status line (`[A●]`) shows disk activity. **Machine → Reset** (⌘R) returns to 48K BASIC.
+
+## Snapshots
+
+`.sna` and `.z80` (versions 1, 2 and 3, compressed or not) restore the whole machine state. Only 48K snapshots are supported. The app cannot save snapshots. The `zxrun` runner can: see `--save-z80` in [ZXRUN.md](ZXRUN.md).
+
+## Joystick and gamepads
+
+**Machine → Joystick / Arrow Keys** chooses what the arrow keys do:
+- **Arrows = cursor keys:** CAPS+5/6/7/8. This is the default and the right choice for BASIC editing.
+- **Arrows = Kempston joystick:** Left Option is fire.
+- **Arrows = Cursor joystick:** keys 5/6/7/8 without CAPS, and Left Option is `0` (fire), for Protek/AGF games.
+
+Game controllers (MFi, Xbox, PlayStation) are mapped to the Kempston joystick: D-pad or left stick to move, A or X to fire. The Kempston interface is always present on port 0x1F.
+
+## Display and CRT emulation
+
+### Presets (Display menu)
+| Preset | Shortcut | Look |
+|---|---|---|
+| Raw pixels | ⌥⌘5 | sharp square pixels, no effects |
+| Sharp RGB monitor | ⌥⌘6 | RGB monitor: light scanlines and aperture grille, no composite blur |
+| PAL TV | ⌥⌘7 | PAL composite TV (default) |
+| Worn TV | ⌥⌘8 | old TV: strong blur, shadow mask, curvature, noise, line jitter, hum bar |
+
+### Display options
+- **Window Size 1x–6x** (⌘1–⌘6): the size is reduced if it doesn't fit on the screen. **Enter Full Screen** (⌃⌘F) keeps the 4:3 shape with black bars.
+- **Screen Glare** (⌘G): turns off the bloom haze and the beam widening around bright pixels, giving clean edges. This is useful at large sizes.
+- **Aspect Correction:** shows the slightly wide pixels of a PAL TV (ratio 1.0546).
+- **Blend Frames to Display Rate:** on 60/120/144 Hz screens, mixes the two latest 50 Hz frames by time. Motion is smoother and there is one frame of extra delay.
+
+### Display Settings (⌘, or Display → Settings…)
+Every effect has a slider. Moving one switches the preset to "Custom".
+
+| Group | Settings | What it does |
+|---|---|---|
+| Palette | Ideal / Real ULA (approx.) | the 16 Spectrum colours |
+| PAL signal | Chroma bandwidth, Luma bandwidth, Delay-line averaging, Saturation | colour and brightness are blurred along the line like a 1.3 MHz chroma / 5 MHz luma composite signal. Dithered and checkerboard patterns blend into new colours, as artists intended. The delay line averages colour with the previous line, like PAL. |
+| Phosphor | Persistence | part of the previous frame stays lit, so 50 Hz flicker tricks blend |
+| Beam | Scanline strength, Beam width (dark/bright), Horizontal spot | the shape of the electron beam; bright lines are wider |
+| Mask & glow | Mask type (off / aperture grille / shadow mask), Mask strength, Mask scale, Bloom, Bloom radius | phosphor mask and glass glow |
+| Geometry | Curvature, Corner radius, Vignette | screen shape |
+| Worn TV | Noise, Line jitter, Hum bar | signal faults |
+| Tone | CRT gamma, Brightness | output levels |
+
+All processing happens in linear light and the output is sRGB. If the shader fails to compile, the app shows raw pixels.
+
+## Speed, pause and sound
+
+- **Machine → Pause** (⌥⌘P).
+- **Machine → Turbo** (⇧⌘T) runs at up to about 25× speed until you turn it off. **Hold Tab** for the same while the key is down. Sound is muted during turbo.
+- **Machine → Mute** (⇧⌘M).
+- **Machine → Reset** (⌘R) does a 48K reset; the tape and disks stay inserted.
+
+Emulation is paced by the audio output: about 50.08 frames per second, the real 48K rate. The beeper is synthesised without aliasing at the output device's sample rate.
+
+## Menu reference
+
+| Menu | Item | Shortcut |
+|---|---|---|
+| ZXSim | Display Settings… | ⌘, |
+| File | Open… | ⌘O |
+| File | Open Recent, Insert Disk (A–D), Save Disk As (TRD), Eject Disk, Eject Tape, Load TR-DOS ROM… | |
+| File | Close Window | ⌘W |
+| Machine | Reset | ⌘R |
+| Machine | Pause | ⌥⌘P |
+| Machine | Turbo | ⇧⌘T (hold Tab for warp) |
+| Machine | Fast Load, Auto Tape Start, Tape Sound | |
+| Machine | Mute | ⇧⌘M |
+| Machine | Joystick / Arrow Keys | |
+| Machine | Show Spectrum Keyboard | ⌥⌘K |
+| Tape | Play / Stop | ⌘J |
+| Tape | Rewind | ⇧⌘J |
+| Tape | Block List… | ⌥⌘L |
+| Display | Presets | ⌥⌘5–⌥⌘8 |
+| Display | Window Size 1x–6x | ⌘1–⌘6 |
+| Display | Enter Full Screen | ⌃⌘F |
+| Display | Screen Glare | ⌘G |
+| Display | Aspect Correction, Blend Frames, Show Status Overlay | |
+| Help | Keyboard Mapping | ⌘? |
+
+## Where settings are stored
+
+- **Preferences and CRT settings:** UserDefaults for the app (the `app.prefs.v1` key and the CRT settings key).
+- **ROMs you choose in a dialog:** copied to `~/Library/Application Support/ZXSim/`.
+- **Disk images:** never written back to their original file; use Save Disk As.
+
+## Limitations
+
+- Only the 48K model: no 128K, +2 or +3. 128K snapshots and programs that need 128K memory don't run.
+- No saving to tape and no snapshot saving in the app.
+- The Kempston interface is always on. A few programs that read port 0x1F expecting nothing there may misbehave; the machine API can turn it off (`zx_machine_set_kempston_enabled`).
+- Symbol keys follow the US layout.

@@ -24,6 +24,9 @@ Frames are counted from 1. One frame is 69888 T-states, 1/50.08 s.
 | `--auto-load` | when a tape is loaded, reset and type `LOAD ""` automatically (as the app does) |
 | `--no-fast-load` | real-time tape loading, with no ROM trap |
 | `--no-auto-tape` | don't start the tape automatically |
+| `--no-fast-save` | real-time SAVE: no ROM trap; the MIC output is recorded instead |
+| `--record` | arm edge recording from the start, for programs with their own saver (ROM SAVE is always recorded) |
+| `--save-tape FILE` | at the end, write everything that was saved to FILE (`.tzx` for a TZX, anything else for a TAP) and list the recorded blocks |
 | `--play-at F` | press PLAY on the tape at frame F |
 | `--tape-sound` | mix the tape signal into the audio |
 | `--no-kempston` | remove the Kempston interface (needed by the timing tests) |
@@ -115,6 +118,14 @@ zxrun --load testdata/trd/TR-DOSNavigatorV0.73b.trd --type '600:K ENTER' --frame
 zxrun --load testdata/trd/TR-DOSNavigatorV0.73b.trd \
       --type '600:R " CAPS+T CAPS+R CAPS+D CAPS+N 073b " ENTER' --frames 2500 --shot 2500:nav.png
 ```
+
+Save a program to tape: type a one-line program, `SAVE "test"`, then any key (not SPACE, which is BREAK) at the prompt. The result is a `.tap` that `--load` and `--auto-load` accept:
+```sh
+zxrun --frames 900 --type '150:10 P " CAPS+H CAPS+I " ENTER' --type '300:S "test" ENTER' --type '500:Z' \
+      --save-tape test.tap
+zxrun --auto-load --load test.tap --type '400:R ENTER' --frames 600 --text end    # prints HI
+```
+Add `--no-fast-save` to run the real ROM save routine (about 10 s of emulated time for a small program) and record it from the MIC edges; the file is the same. `--record --save-tape out.tzx` captures a program's own saver; a `.tap` is refused if a block isn't standard.
 
 Save a snapshot for later use, for example in the app:
 ```sh

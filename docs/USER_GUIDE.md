@@ -5,6 +5,7 @@
 - [Keyboard](#keyboard)
 - [Typing on a Spectrum](#typing-on-a-spectrum)
 - [Tapes](#tapes)
+- [Saving to tape](#saving-to-tape)
 - [Disks (Beta 128 / TR-DOS)](#disks-beta-128--tr-dos)
 - [Saving and resuming a game](#saving-and-resuming-a-game)
 - [Snapshots](#snapshots)
@@ -95,7 +96,28 @@ With **Machine → Fast Load (ROM trap)** on (the default), standard-speed block
 ### WAV recordings
 Any PCM or float WAV works: 8–32 bit, mono or stereo, any sample rate. The decoder removes DC offset and adapts to the volume. Normalise very quiet recordings and avoid heavy noise reduction or MP3 conversion. Recordings at 22 kHz and above are reliable.
 
-Saving to tape (`SAVE`) is not supported.
+### Saving to tape
+
+`SAVE` works. Type `SAVE "name"` (or `SAVE "name" CODE 32768,100`, `SAVE "name" SCREEN$`, `SAVE "name" LINE 10`) as on a real Spectrum, press a key at "Start tape, then press any key", and the block is added to the **recorded tape**. You don't have to arm anything.
+
+The recorded tape lives inside the emulator and survives **Machine → Reset**. It is only a file once you save it:
+- **Tape → Save Recorded Tape As…** writes a `.tap` or `.tzx` file (pick the format in the panel). A `.tap` holds standard-speed blocks only, which is everything BASIC saves. A `.tzx` also holds blocks from turbo and custom savers.
+- **Tape → Insert Recorded Tape for Loading** makes the recorded tape the current tape (rewound and stopped), so you can `LOAD ""` your program straight away, without resetting. Use **Tape → Rewind** to go back to the start.
+- **Tape → Append to Current Tape File…** adds the recorded blocks to the end of the `.tap` or `.tzx` file you opened, after asking you to confirm. This is the only action that changes a tape file you opened. The recorded blocks are then removed from the recorder and the extended file is inserted, positioned at the first new block. It is disabled for `.wav` and `.zip` tapes.
+- **Tape → Clear Recorded Tape** throws the recorded blocks away (it asks first if they are unsaved).
+
+The status line shows `REC 2 blocks` once something is recorded, with `(unsaved)` until you save it, and `● REC` while recording is going on. Quitting with unsaved blocks asks first.
+
+There are two ways a save is recorded:
+
+| | How | When it is used |
+|---|---|---|
+| **Fast save** | **Machine → Fast Save (ROM trap)** (on by default). The moment the ROM's SAVE routine starts, the block is built from memory and the routine ends. Nothing is played, so the SAVE takes no time. | `SAVE` in BASIC, and machine code that calls the ROM routine at 0x04C2. |
+| **Real time** | With Fast Save off, SAVE plays its pilot tone and data in real time (you hear it with Machine → Tape Sound, and the border shows the stripes). The emulator records the MIC output and cuts it into blocks. It does this by itself for each ROM SAVE. | You want the sound, or to test a program that checks the timing. |
+
+Programs with their **own saver** (turbo savers, copiers, games that save high scores to tape) don't use the ROM routine, so the trap doesn't apply. For those, switch on **Tape → Record Tape Output (custom savers)** before the program saves, and switch it off afterwards. The recording is cut into blocks after 300 ms of silence. A block with the ROM's timing becomes a standard block (and can go into a `.tap`). Anything else is kept as exact pulses and can only be saved as `.tzx`. Bursts of fewer than 16 pulses are ignored as noise.
+
+A saved tape works in other emulators and loads here again with `LOAD ""`, `LOAD "" CODE` and `LOAD "" SCREEN$`.
 
 ## Disks (Beta 128 / TR-DOS)
 
@@ -238,13 +260,14 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 | Machine | Reset | ⌘R |
 | Machine | Pause | ⌥⌘P |
 | Machine | Turbo | ⇧⌘T (hold Tab for warp) |
-| Machine | Fast Load, Auto-Type LOAD "" When a Tape Is Opened, Auto Tape Start, Tape Sound | |
+| Machine | Fast Load, Fast Save, Auto-Type LOAD "" When a Tape Is Opened, Auto Tape Start, Tape Sound | |
 | Machine | Mute | ⇧⌘M |
 | Machine | Joystick / Arrow Keys | |
 | Machine | Show Spectrum Keyboard | ⌥⌘K |
 | Tape | Play / Stop | ⌘J |
 | Tape | Rewind | ⇧⌘J |
 | Tape | Block List… | ⌥⌘L |
+| Tape | Record Tape Output (custom savers), Save Recorded Tape As…, Append to Current Tape File…, Insert Recorded Tape for Loading, Clear Recorded Tape | |
 | Display | Presets | ⌥⌘5–⌥⌘8 |
 | Display | Your display profiles (listed after the presets) | ⌥⌘9, ⌥⌘0 for the first two |
 | Display | Save as Profile…, Update Profile, Revert to Stored Profile, Manage Profiles… | |
@@ -261,10 +284,10 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 - **ROMs you choose in a dialog:** copied to `~/Library/Application Support/ZXSim/`.
 - **Disk images:** never written back to their original file; use Save Disk As.
 - **Saved states:** `~/Library/Application Support/ZXSim/States/` (quick saves, the auto-save, and whatever you save there with Save State As). The auto-save preference is in the app preferences with the others.
+- **Tape files:** never changed, except by **Tape → Append to Current Tape File…** after you confirm. The recorded tape is kept in memory until you save it.
 
 ## Limitations
 
 - Only the 48K model: no 128K, +2 or +3. 128K snapshots and programs that need 128K memory don't run.
-- No saving to tape.
 - The Kempston interface is always on. A few programs that read port 0x1F expecting nothing there may misbehave; the machine API can turn it off (`zx_machine_set_kempston_enabled`).
 - The Mac symbol-key shortcuts follow the US layout; SYMBOL SHIFT combinations work on any layout.

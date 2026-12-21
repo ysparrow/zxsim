@@ -9,7 +9,7 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
                    └───────┬──────────┘
                      ┌─────▼──────┐
                      │ ZXMachine  │  48K: ULA beam, contention, ports, audio,
-                     └─┬───┬────┬─┘  tape trap, TR-DOS paging, snapshots, zip
+                     └─┬───┬────┬─┘  tape traps, SAVE, TR-DOS paging, snapshots, zip
                ┌───────┘   │    └────────┐
           ┌────▼──┐   ┌────▼───┐   ┌─────▼──┐
           │  Z80  │   │ ZXTape │   │ ZXBeta │
@@ -19,7 +19,7 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
 | Target | Path | Contract header | Role |
 |---|---|---|---|
 | `Z80` | `Sources/Z80` | `include/z80.h` | cycle-exact CPU; bus callbacks and the contention hook |
-| `ZXTape` | `Sources/ZXTape` | `include/zxtape.h`, `include/zxinflate.h` | TAP/TZX/WAV → EAR pulse stream; block list; instant-load support; inflate |
+| `ZXTape` | `Sources/ZXTape` | `include/zxtape.h`, `include/zxinflate.h` | TAP/TZX/WAV → EAR pulse stream; block list; instant-load support; tape writer (.tap/.tzx output); inflate |
 | `ZXBeta` | `Sources/ZXBeta` | `include/zxbeta.h` | WD1793 FDC, four drives, TRD/SCL images |
 | `ZXMachine` | `Sources/ZXMachine` | `include/zxmachine.h` | the 48K machine; the only API the front ends use |
 | `ZXSim` | `Sources/ZXSim` | – | macOS app (see below) |
@@ -32,6 +32,7 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
 - `audio.c`: band-limited beeper/MIC/tape synthesis.
 - `snapshot.c`: `.sna` / `.z80` load and `.z80` v3 save.
 - `state.c`: save states (`.zxstate`): chunked, checksummed, exact; see [EMULATION.md](EMULATION.md#save-states-zxstate). `ZXTape` and `ZXBeta` each have a `state.c` that serialises their own state.
+- `tape_rec.c`: SAVE: the SA-BYTES trap, MIC edge recording, the recorded tape.
 - `zip.c`, `media.c`: archive reader and `zx_machine_load_file` dispatch.
 - `machine_internal.h`: timing constants (see [EMULATION.md](EMULATION.md)).
 

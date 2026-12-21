@@ -51,6 +51,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Quit Anyway")
             if a.runModal() == .alertFirstButtonReturn { return .terminateCancel }
         }
+        if model.hasUnsavedRecording, ProcessInfo.processInfo.environment["ZXSIM_SNAPSHOT"] == nil {
+            let n = model.status.recordedUnsaved
+            let a = NSAlert()
+            a.messageText = "\(n) recorded tape block\(n == 1 ? " has" : "s have") not been saved"
+            a.informativeText = "Use Tape > Save Recorded Tape As… (or Append to Current Tape File) first, or quit and lose them."
+            a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Quit Anyway")
+            if a.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+        }
         model.states.autoSaveOnQuit()
         return .terminateNow
     }
@@ -127,6 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             item("Turbo (toggle; hold Tab for warp)", #selector(toggleTurbo), "t", [.command, .shift]),
             .separator(),
             item("Fast Load (ROM trap)", #selector(toggleFastLoad)),
+            item("Fast Save (ROM trap)", #selector(toggleFastSave)),
             item("Auto-Type LOAD \"\" When a Tape Is Opened", #selector(toggleAutoLoad)),
             item("Auto Tape Start", #selector(toggleAutoTape)),
             item("Tape Sound", #selector(toggleTapeSound)),
@@ -141,6 +150,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             item("Play / Stop", #selector(tapePlayStop), "j", [.command]),
             item("Rewind", #selector(tapeRewind), "j", [.command, .shift]),
             item("Block List…", #selector(showTapeBlocks), "l", [.command, .option]),
+            .separator(),
+            item("Record Tape Output (custom savers)", #selector(toggleRecording)),
+            item("Save Recorded Tape As…", #selector(saveRecorded)),
+            item("Append to Current Tape File…", #selector(appendRecorded)),
+            item("Insert Recorded Tape for Loading", #selector(insertRecorded)),
+            item("Clear Recorded Tape", #selector(clearRecorded)),
         ]))
 
         // Display
@@ -222,6 +237,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(togglePause): check(model.paused)
         case #selector(toggleTurbo): check(model.turboToggled)
         case #selector(toggleFastLoad): check(model.prefs.fastLoad)
+        case #selector(toggleFastSave): check(model.prefs.fastSave)
+        case #selector(toggleRecording): check(model.recordArmed)
+        case #selector(saveRecorded), #selector(insertRecorded), #selector(clearRecorded): return s.recordedBlocks > 0
+        case #selector(appendRecorded): return s.recordedBlocks > 0 && model.tapeURL != nil
         case #selector(toggleAutoTape): check(model.prefs.autoTape)
         case #selector(toggleAutoLoad): check(model.prefs.autoLoadTape)
         case #selector(toggleTapeSound): check(model.prefs.tapeSound)
@@ -287,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func togglePause() { model.setPaused(!model.paused) }
     @objc func toggleTurbo() { model.toggleTurbo() }
     @objc func toggleFastLoad() { model.prefs.fastLoad.toggle() }
+    @objc func toggleFastSave() { model.prefs.fastSave.toggle() }
     @objc func toggleAutoTape() { model.prefs.autoTape.toggle() }
     @objc func toggleAutoLoad() { model.prefs.autoLoadTape.toggle() }
     @objc func toggleTapeSound() { model.prefs.tapeSound.toggle() }
@@ -297,6 +317,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func tapePlayStop() { model.tapePlayStop() }
     @objc func tapeRewind() { model.tapeRewind() }
     @objc func showTapeBlocks() { model.tapeWindow.show() }
+    @objc func toggleRecording() { model.toggleRecording() }
+    @objc func saveRecorded() { model.saveRecordedTape() }
+    @objc func appendRecorded() { model.appendToCurrentTape() }
+    @objc func insertRecorded() { model.insertRecordedTape() }
+    @objc func clearRecorded() { model.confirmClearRecorded() }
 
     @objc func setPreset(_ s: NSMenuItem) { model.selectBuiltIn(Preset.allCases[s.tag]) }
     @objc func selectProfile(_ s: NSMenuItem) { if let id = s.representedObject as? UUID { model.selectProfile(id) } }

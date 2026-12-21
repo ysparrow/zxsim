@@ -176,6 +176,8 @@ struct AppPrefs: Codable, Equatable, Sendable {
     var frameBlending = true
     var showStatus = true
     var fastLoad = true
+    /// SAVE is completed by a ROM trap and recorded at once (see Tape recording).
+    var fastSave = true
     var autoTape = true
     /// Opening a tape resets to BASIC and types LOAD "".
     var autoLoadTape = true
@@ -199,6 +201,7 @@ struct AppPrefs: Codable, Equatable, Sendable {
         frameBlending = try c.decodeIfPresent(Bool.self, forKey: .frameBlending) ?? d.frameBlending
         showStatus = try c.decodeIfPresent(Bool.self, forKey: .showStatus) ?? d.showStatus
         fastLoad = try c.decodeIfPresent(Bool.self, forKey: .fastLoad) ?? d.fastLoad
+        fastSave = try c.decodeIfPresent(Bool.self, forKey: .fastSave) ?? d.fastSave
         autoTape = try c.decodeIfPresent(Bool.self, forKey: .autoTape) ?? d.autoTape
         autoLoadTape = try c.decodeIfPresent(Bool.self, forKey: .autoLoadTape) ?? d.autoLoadTape
         tapeSound = try c.decodeIfPresent(Bool.self, forKey: .tapeSound) ?? d.tapeSound

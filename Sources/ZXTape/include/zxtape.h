@@ -70,6 +70,59 @@ size_t  zx_tape_save_state(const ZXTape *t, uint8_t *out, size_t cap);
  * where it was saved (playing or stopped). NULL on error (err filled). */
 ZXTape *zx_tape_load_state(const uint8_t *data, size_t len, char *err, size_t errlen);
 
+/* ---- Tape writer (recording) ------------------------------------------------
+ * Builds a tape in memory, block by block, and serialises it as .tap or .tzx.
+ * Internally the tape is a TZX 1.20 image; every call appends one LOGICAL block
+ * (what the user would call "a block on the tape": a header, a data block, a
+ * turbo block ...). Non-standard recordings may use several TZX blocks.
+ *
+ * Standard-speed data blocks are stored as TZX ID 0x10 (ID 0x11 with ROM
+ * timings when longer than 65535 bytes) and can be exported as TAP. Anything
+ * else is stored as pulse sequences (ID 0x12/0x13 + pause 0x20) or, if a pulse
+ * does not fit 16 bits, as a direct recording (ID 0x15). */
+typedef struct ZXTapeWriter ZXTapeWriter;
+
+ZXTapeWriter *zx_tapew_create(void);
+void          zx_tapew_free(ZXTapeWriter *w);
+void          zx_tapew_clear(ZXTapeWriter *w);
+int           zx_tapew_block_count(const ZXTapeWriter *w);
+const char   *zx_tapew_block_desc(const ZXTapeWriter *w, int index);   /* e.g. "Standard: Program: test" */
+
+/* Appends a standard-speed block: `data` = flag + payload + checksum, exactly
+ * as the ROM saves it. `pause_ms` is the silence after the block. Returns 1 on
+ * success, 0 if out of memory. */
+int zx_tapew_append_data(ZXTapeWriter *w, const uint8_t *data, size_t len, uint32_t pause_ms);
+
+/* Appends a raw recording given as the durations (T-states) of consecutive
+ * pulses; the level toggles between pulses. Returns 1 on success. */
+int zx_tapew_append_pulses(ZXTapeWriter *w, const uint32_t *pulses, size_t n, uint32_t pause_ms);
+
+/* Appends a recording, detecting ROM-timing blocks: if the pulses are a
+ * standard pilot + sync + bits sequence (any pilot length, timings within
+ * about 30 % of the ROM's), the decoded bytes are stored as a standard data
+ * block; otherwise as raw pulses. The last half-pulse of a recording has no
+ * closing edge; a missing final half-bit is assumed equal to the previous half.
+ * Returns 1 if stored as a standard block, 2 if stored as pulses, 0 on error. */
+int zx_tapew_append_recording(ZXTapeWriter *w, const uint32_t *pulses, size_t n, uint32_t pause_ms);
+
+/* Changes the pause after the last block (ms; 0 is treated as 1 for pulse blocks). */
+int zx_tapew_set_last_pause(ZXTapeWriter *w, uint32_t pause_ms);
+
+/* 1 if every block is standard-speed and can be written as .tap. */
+int zx_tapew_is_tap_compatible(const ZXTapeWriter *w);
+
+/* Serialises the tape as ZX_TAPE_TAP or ZX_TAPE_TZX. Returns the size; the
+ * bytes are written only if `cap` is large enough (call with out = NULL to
+ * query the size). Returns 0 and fills `err` if the tape cannot be written in
+ * that format (non-standard blocks cannot go into a .tap) or is empty. The
+ * .tzx output starts with the 10-byte header; blocks can be appended to an
+ * existing .tzx file by dropping those first 10 bytes. */
+size_t zx_tapew_serialize(const ZXTapeWriter *w, ZXTapeFormat fmt, uint8_t *out, size_t cap,
+                          char *err, size_t errlen);
+
+/* A playable copy of the tape (rewound, stopped). NULL if empty. */
+ZXTape *zx_tapew_to_tape(const ZXTapeWriter *w, char *err, size_t errlen);
+
 #ifdef __cplusplus
 }
 #endif

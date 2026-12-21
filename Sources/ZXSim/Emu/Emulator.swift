@@ -21,6 +21,11 @@ struct EmuStatus: Sendable {
     var betaAvailable = false
     var audioLevel = 0
     var underruns = 0
+    // Tape recording (SAVE)
+    var recordedBlocks = 0
+    var recordedUnsaved = 0
+    /// 0 idle, 1 armed by the user, 2 recording a ROM SAVE in real time
+    var recording = 0
 }
 
 enum EmuCommand: Sendable {
@@ -48,6 +53,15 @@ enum EmuCommand: Sendable {
     case saveState(title: String, completion: @Sendable (Data?) -> Void)
     case loadState(Data, completion: @Sendable (_ error: String?, _ warning: String?) -> Void)
     case exportZ80(completion: @Sendable (Data?) -> Void)
+    case setFastSave(Bool)
+    case setRecording(Bool)
+    case clearRecorded
+    case markRecordedSaved
+    case insertRecordedTape(completion: @Sendable (String?) -> Void)
+    /// Serialises the recorded tape; the completion gets the bytes or an error message.
+    case exportRecorded(tzx: Bool, completion: @Sendable (Data?, String?) -> Void)
+    /// Inserts a tape (no reset) and moves it to the given block.
+    case insertTape(Data, name: String, block: Int, completion: @Sendable (String?) -> Void)
 }
 
 /// Owns the ZXMachine and the emulation thread. The machine pointer is touched ONLY
@@ -258,6 +272,31 @@ final class Emulator: @unchecked Sendable {
             }
             done(r.error, r.warning)
         case .exportZ80(let done): done(StateCodec.z80(machine: m))
+        case .setFastSave(let on): zx_machine_set_fast_save(m, on ? 1 : 0)
+        case .setRecording(let on): zx_machine_tape_record(m, on ? 1 : 0)
+        case .clearRecorded: zx_machine_clear_recorded(m)
+        case .markRecordedSaved: zx_machine_recorded_mark_saved(m)
+        case .insertRecordedTape(let done):
+            var err = [CChar](repeating: 0, count: 256)
+            let ok = zx_machine_insert_recorded_tape(m, &err, err.count)
+            st.tapeGen += 1
+            done(ok != 0 ? nil : Self.cstr(err))
+        case .exportRecorded(let tzx, let done):
+            var err = [CChar](repeating: 0, count: 256)
+            let fmt = tzx ? ZX_TAPE_TZX : ZX_TAPE_TAP
+            let need = zx_machine_export_recorded(m, fmt, nil, 0, &err, err.count)
+            if need == 0 { done(nil, Self.cstr(err)); break }
+            var out = Data(count: need)
+            let got = out.withUnsafeMutableBytes { zx_machine_export_recorded(m, fmt, $0.bindMemory(to: UInt8.self).baseAddress, need, &err, err.count) }
+            done(got == need ? out : nil, got == need ? nil : Self.cstr(err))
+        case .insertTape(let data, let name, let block, let done):
+            var err = [CChar](repeating: 0, count: 256)
+            let ok = data.withUnsafeBytes { raw -> Int32 in
+                zx_machine_insert_tape(m, raw.bindMemory(to: UInt8.self).baseAddress, data.count, ZX_TAPE_AUTO, &err, err.count)
+            }
+            if ok != 0, let t = zx_machine_tape(m) { zx_tape_seek_block(t, Int32(block)) }
+            st.tapeGen += 1
+            done(ok != 0 ? nil : (Self.cstr(err).isEmpty ? "Could not insert \(name)" : Self.cstr(err)))
         }
         publishStatus(m, &st, force: true)
     }
@@ -299,6 +338,9 @@ final class Emulator: @unchecked Sendable {
         }
         s.audioLevel = ring.level
         s.underruns = ring.underrunCount
+        s.recordedBlocks = Int(zx_machine_recorded_block_count(m))
+        s.recordedUnsaved = Int(zx_machine_recorded_unsaved(m))
+        s.recording = Int(zx_machine_tape_recording(m))
         statusLock.withLock { statusValue = s }
     }
 }

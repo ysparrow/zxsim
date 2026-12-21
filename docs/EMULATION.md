@@ -100,9 +100,28 @@ There is therefore no aliasing even for very high-pitched beeper music. The app 
   - TZX 1.20 supports all playable blocks: turbo, pure tone, pulse sequences, pure data, direct recording, CSW, generalised data, pauses, loops, jumps, calls, stop and set-level.
   - WAV goes through a DC-removing, peak-following Schmitt trigger with sub-sample edge times.
 - The machine advances the tape on every read of port 0xFE and at the end of each frame.
+- **Fast save:** the counterpart for SAVE, see [Recording](#recording-save).
 - **Fast load:** when the CPU reaches the ROM's LD-BYTES routine at 0x056B and the next block uses standard timing, the whole block is copied in at once. IX, DE, the flags and the carry flag are set as the ROM would, and the CPU returns to the caller.
 - **Auto tape:** starts the tape when LD-BYTES runs, and stops it after about 100 frames without EAR reads.
 - **Auto-LOAD** (`zx_machine_set_auto_load`): opening a tape resets the machine. Once the ROM has cleared RAM and its FRAMES counter is running, it presses J, SYMBOL+P, SYMBOL+P and ENTER through a separate key matrix that is ORed with the user's keys. Each chord is held for 3 frames and released for 6, because the ROM needs at least 5 frames between repeats of the same key.
+
+### Recording (SAVE)
+
+Source: `Sources/ZXMachine/tape_rec.c` (the machine side) and `Sources/ZXTape/tapewriter.c` (the tape being built). The machine keeps a **recorded tape**, a list of blocks that survives resets, and two things feed it:
+
+- **Fast save.** When the CPU reaches the ROM's SA-BYTES routine at 0x04C2 (A = flag, IX = start, DE = length), the block is built from memory: flag, data, XOR checksum. It goes to the recorded tape as a standard block with a 1 s pause. The CPU is then moved to the routine's epilogue at 0x053F, with the registers SA-BYTES leaves (IX = start + length + 1, DE = 0xFFFF, HL = 0, BC = 0x000E, AF = 0x0051, AF' = 0x0DBA, interrupts disabled). The epilogue is real ROM code: it restores the border from BORDCR, enables interrupts, checks BREAK and returns to the caller. The values were taken by running the real routine and are checked by a test. No T-states are spent. The trap is skipped while TR-DOS is paged in.
+- **MIC edge recording.** Every write to port 0xFE tells the MIC level (bit 3). While recording, each level change is an edge with an absolute T-state, and the differences between edges are pulse widths. A gap of 300 ms or more closes the block (at the end of the frame, or when the next edge arrives); bursts under 16 pulses are dropped. The recording is on while armed by the user, and, when fast save is off, automatically from SA-BYTES to its epilogue. An automatic capture stops there, so key clicks after the SAVE don't end up in the block.
+
+Pauses: the pause after a block is the silence before the next block's first edge. A block is counted at the end of the frame in which the silence reaches 300 ms, before the next block is known, so it first gets 1 s, and the value is corrected when the next block starts. For automatic captures, a measured silence over 5 s means an unrelated later SAVE and the 1 s stays.
+
+**Detecting standard blocks.** `zx_tapew_append_recording` takes the pulse widths. It is a standard block if:
+- a leading run of at least 256 pulses is within 12 % of 2168 T (the pilot, any length);
+- then come two pulses within 30 % of 667 T and 735 T (sync);
+- then pulse pairs where both halves are within 30 % of 855 T (bit 0) or both of 1710 T (bit 1), forming a whole number of bytes (at least 2).
+
+The ROM's last half-pulse has no closing edge, or is closed by the epilogue's border write, so a block has either one pulse too few or too many. Byte alignment tells which, and the extra pulse is dropped or the missing half assumed. A standard block is stored as the decoded bytes (TZX ID 0x10, which is what `.tap` holds). Everything else is stored as exact pulses: runs of 8 or more equal pulses become ID 0x12, other pulses ID 0x13 (up to 255 per block), followed by an ID 0x20 pause. If a pulse is longer than 65535 T the block becomes an ID 0x15 direct recording at 40 T per sample. Edge times include ULA contention of the `OUT`, so pulses of a custom saver vary by a few T.
+
+The writer is a TZX 1.20 image in memory with a table of logical blocks. `.tzx` export is that image, `.tap` export is the ID 0x10 blocks, and an error says which block can't go into a `.tap`. The recorded tape can be inserted as the current tape (a copy; `zx_machine_insert_recorded_tape`) without a reset.
 
 ## Disk (Sources/ZXBeta)
 

@@ -50,6 +50,13 @@ void        zx_tape_seek_block(ZXTape *t, int index);
  * Returns 1 on success, 0 if not possible (WAV, turbo block, end of tape). */
 int zx_tape_take_data_block(ZXTape *t, const uint8_t **data, size_t *len);
 
+/* Additions (not in the original contract) ---------------------------------
+ * Advances until the EAR level changes, at most `max_tstates`. Returns 1 if
+ * the level changed (*elapsed = T-states consumed; advance(elapsed) from the
+ * same state returns the new level), 0 if not (or the tape stopped/ended).
+ * Useful for tests, tools and for machines that want to skip idle time. */
+int zx_tape_next_edge(ZXTape *t, uint32_t max_tstates, uint32_t *elapsed);
+
 /* WAV decoding tuning: Schmitt-trigger hysteresis 0..1 (default 0.1). */
 void zx_tape_set_wav_hysteresis(ZXTape *t, float h);
 

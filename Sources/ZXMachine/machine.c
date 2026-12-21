@@ -101,7 +101,7 @@ static uint8_t ula_read(ZXMachine *m, uint16_t port)
     uint8_t v = 0x1F;
     unsigned hi = port >> 8;
     for (int r = 0; r < 8; r++)
-        if (!(hi & (1u << r))) v &= (uint8_t)~m->keys[r];
+        if (!(hi & (1u << r))) v &= (uint8_t)~(m->keys[r] | m->script_keys[r]);
     v &= 0x1F;
     int ear = ear_input(m);
     if (m->issue3) ear |= (m->last_fe >> 4) & 1;
@@ -174,6 +174,7 @@ ZXMachine *zx_machine_create(const uint8_t *rom48)
     m->fast_load = 1;
     m->auto_tape = 1;
     m->auto_trdos = 1;
+    m->autotype_step = -1;
     m->border = 7;
     m->audio_rate = 48000;
     zx_video_init(m);
@@ -235,6 +236,60 @@ void zx_machine_key(ZXMachine *m, int row, int bit, int pressed)
     if (pressed) m->keys[row] |= (uint8_t)(1u << bit); else m->keys[row] &= (uint8_t)~(1u << bit);
 }
 void zx_machine_release_all_keys(ZXMachine *m) { memset(m->keys, 0, sizeof m->keys); }
+
+/* ------------------------------------------------------- auto-type LOAD "" */
+/* Chords: {row, bit, row2, bit2}; row2 = 0xFF for a single key. K-mode J = LOAD,
+ * SYMBOL SHIFT+P = ", ENTER. */
+static const uint8_t autotype_chords[][4] = {
+    { 6, 3, 0xFF, 0 },        /* J            */
+    { 7, 1, 5, 0 },           /* SYMBOL + P   */
+    { 7, 1, 5, 0 },           /* SYMBOL + P   */
+    { 6, 0, 0xFF, 0 },        /* ENTER        */
+};
+#define AUTOTYPE_HOLD 3       /* frames a chord is held                          */
+#define AUTOTYPE_GAP  6       /* frames released; the ROM needs >= 5 for a repeat */
+
+void zx_machine_set_auto_load(ZXMachine *m, int on) { m->auto_load = on != 0; }
+
+void zx_machine_start_autoload(ZXMachine *m)
+{
+    zx_machine_reset_internal(m, 0);
+    memset(m->script_keys, 0, sizeof m->script_keys);
+    m->autotype_step = 0;
+    m->autotype_down = 0;
+    m->autotype_since = m->frames;
+}
+
+/* The ROM is ready for input once it has cleared RAM and its interrupt counter
+ * (FRAMES, 23672) is running from zero; fall back to a fixed delay. */
+static int rom_ready(ZXMachine *m, uint64_t elapsed)
+{
+    if (elapsed < 25) return 0;
+    if (elapsed >= 250) return 1;
+    uint32_t frames = m->ram[23672 - 0x4000] | (m->ram[23673 - 0x4000] << 8) | ((uint32_t)m->ram[23674 - 0x4000] << 16);
+    return frames >= 10 && frames < 250;
+}
+
+static void autotype_tick(ZXMachine *m)
+{
+    if (m->autotype_step < 0) return;
+    uint64_t elapsed = m->frames - m->autotype_since;
+    if (m->autotype_down) {
+        if (elapsed < AUTOTYPE_HOLD) return;
+        memset(m->script_keys, 0, sizeof m->script_keys);
+        m->autotype_down = 0;
+        m->autotype_since = m->frames;
+        if (++m->autotype_step >= (int)(sizeof autotype_chords / sizeof autotype_chords[0])) m->autotype_step = -1;
+        return;
+    }
+    if (m->autotype_step == 0) { if (!rom_ready(m, elapsed)) return; }
+    else if (elapsed < AUTOTYPE_GAP) return;
+    const uint8_t *c = autotype_chords[m->autotype_step];
+    m->script_keys[c[0]] |= (uint8_t)(1u << c[1]);
+    if (c[2] != 0xFF) m->script_keys[c[2]] |= (uint8_t)(1u << c[3]);
+    m->autotype_down = 1;
+    m->autotype_since = m->frames;
+}
 void zx_machine_kempston(ZXMachine *m, uint8_t s) { m->kempston = s & 0x1F; }
 
 void zx_machine_set_audio_rate(ZXMachine *m, int rate) { zx_audio_set_rate(m, rate, zx_machine_abs(m)); }
@@ -362,6 +417,7 @@ void zx_machine_run_frame(ZXMachine *m)
     m->frame_base = end;
     c->tstates -= ZX_TSTATES_PER_FRAME;
     m->frames++;
+    autotype_tick(m);
 
     /* auto-tape: stop when the program no longer polls the EAR input */
     if (m->fe_reads >= 100) m->last_poll_frame = m->frames;

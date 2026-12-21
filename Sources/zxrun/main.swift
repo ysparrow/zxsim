@@ -16,6 +16,7 @@ usage: zxrun [options]
   --load-at F:FILE      load a file at frame F
   --trdos-boot          reset into TR-DOS at frame 0 (after loading)
   --no-auto-trdos       do not reset into TR-DOS when a disk is loaded
+  --auto-load           when a tape is loaded: reset and type LOAD "" automatically
   --no-fast-load        disable the ROM tape trap (real-time loading)
   --no-kempston         disable the Kempston interface on port 0x1F
   --issue2              ULA issue 2 EAR behaviour
@@ -53,6 +54,7 @@ struct Opt {
     var loadAt: [(Int, String)] = []
     var trdosBoot = false
     var autoTrdos = true
+    var autoLoad = false
     var fastLoad = true
     var autoTape = true
     var kempston = true
@@ -102,6 +104,7 @@ func parseArgs() -> Opt {
         case "--load-at": o.loadAt.append(split(next(k), k))
         case "--trdos-boot": o.trdosBoot = true
         case "--no-auto-trdos": o.autoTrdos = false
+        case "--auto-load": o.autoLoad = true
         case "--no-fast-load": o.fastLoad = false
         case "--no-kempston": o.kempston = false
         case "--issue2": o.issue3 = false
@@ -274,6 +277,7 @@ zx_machine_set_audio_rate(m, 48000)
 zx_machine_set_fast_load(m, o.fastLoad ? 1 : 0)
 zx_machine_set_auto_tape(m, o.autoTape ? 1 : 0)
 zx_machine_set_auto_trdos(m, o.autoTrdos ? 1 : 0)
+zx_machine_set_auto_load(m, o.autoLoad ? 1 : 0)
 zx_machine_set_kempston_enabled(m, o.kempston ? 1 : 0)
 zx_machine_set_issue3(m, o.issue3 ? 1 : 0)
 zx_machine_set_tape_sound(m, o.tapeSound ? 1 : 0)

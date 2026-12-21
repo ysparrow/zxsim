@@ -32,6 +32,7 @@ static int load_one(ZXMachine *m, const uint8_t *data, size_t len, const char *n
         m->tape = t;
         m->auto_started = 0;
         m->tape_last = zx_machine_abs(m);
+        if (m->auto_load) zx_machine_start_autoload(m);
         return 1;
     }
     if (ext_is(name, "trd") || ext_is(name, "scl")) {

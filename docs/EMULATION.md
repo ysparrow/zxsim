@@ -102,6 +102,7 @@ There is therefore no aliasing even for very high-pitched beeper music. The app 
 - The machine advances the tape on every read of port 0xFE and at the end of each frame.
 - **Fast load:** when the CPU reaches the ROM's LD-BYTES routine at 0x056B and the next block uses standard timing, the whole block is copied in at once. IX, DE, the flags and the carry flag are set as the ROM would, and the CPU returns to the caller.
 - **Auto tape:** starts the tape when LD-BYTES runs, and stops it after about 100 frames without EAR reads.
+- **Auto-LOAD** (`zx_machine_set_auto_load`): opening a tape resets the machine. Once the ROM has cleared RAM and its FRAMES counter is running, it presses J, SYMBOL+P, SYMBOL+P and ENTER through a separate key matrix that is ORed with the user's keys. Each chord is held for 3 frames and released for 6, because the ROM needs at least 5 frames between repeats of the same key.
 
 ## Disk (Sources/ZXBeta)
 

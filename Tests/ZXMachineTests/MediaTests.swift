@@ -153,6 +153,25 @@ final class ZipTests: XCTestCase {
         XCTAssertTrue(s.screenContains("COLOR MESH 256B"), s.screenText().joined(separator: "\n"))
     }
 
+    func testAutoLoadTypesLoadOnTapeOpen() throws {
+        let s = try Spec()
+        s.run(100)
+        zx_machine_set_auto_load(s.m, 1)
+        // Opening the tape resets the machine and types LOAD "" by itself.
+        XCTAssertTrue(s.load(data(fixtureDeflateZip), "demo.tap.zip").0)
+        s.run(500)
+        XCTAssertTrue(s.screenContains("COLOR MESH 256B"), s.screenText().joined(separator: "\n"))
+    }
+
+    func testAutoLoadOffOnlyInsertsTape() throws {
+        let s = try Spec()
+        s.run(100)
+        XCTAssertTrue(s.load(data(fixtureDeflateZip), "demo.tap.zip").0)
+        s.run(300)
+        XCTAssertTrue(s.screenContains("1982 Sinclair Research Ltd"), s.screenText().joined(separator: "\n"))
+        XCTAssertFalse(s.screenContains("COLOR MESH 256B"))
+    }
+
     func testGamesFolderZipsIfPresent() throws {
         let path = repoFile("games/Exolon.tap.zip")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: path.path), "games/ not present")

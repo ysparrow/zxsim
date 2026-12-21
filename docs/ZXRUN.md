@@ -21,6 +21,7 @@ Frames are counted from 1. One frame is 69888 T-states, 1/50.08 s.
 | `--load-at F:FILE` | load a file at frame F |
 | `--trdos-boot` | reset into TR-DOS at frame 0, after loading |
 | `--no-auto-trdos` | don't reset into TR-DOS when a disk is loaded |
+| `--auto-load` | when a tape is loaded, reset and type `LOAD ""` automatically (as the app does) |
 | `--no-fast-load` | real-time tape loading, with no ROM trap |
 | `--no-auto-tape` | don't start the tape automatically |
 | `--play-at F` | press PLAY on the tape at frame F |
@@ -67,6 +68,11 @@ zxrun --frames 120 --text end
 Load a tape instantly and take a screenshot:
 ```sh
 zxrun --load testdata/tap/BorderTrix.tap --type '150:J"" ENTER' --frames 700 --shot 700:bordertrix.png
+```
+
+Load a tape the way the app does, with the machine typing `LOAD ""` itself:
+```sh
+zxrun --auto-load --load games/Exolon.tap.zip --frames 600 --shot 600:exolon.png
 ```
 
 Real-time load with tape sound, saving the audio:

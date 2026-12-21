@@ -108,6 +108,8 @@ struct AppPrefs: Codable, Equatable, Sendable {
     var showStatus = true
     var fastLoad = true
     var autoTape = true
+    /// Opening a tape resets to BASIC and types LOAD "".
+    var autoLoadTape = true
     var tapeSound = false
     var muted = false
     var joystick: JoystickMode = .keyboard
@@ -127,6 +129,7 @@ struct AppPrefs: Codable, Equatable, Sendable {
         showStatus = try c.decodeIfPresent(Bool.self, forKey: .showStatus) ?? d.showStatus
         fastLoad = try c.decodeIfPresent(Bool.self, forKey: .fastLoad) ?? d.fastLoad
         autoTape = try c.decodeIfPresent(Bool.self, forKey: .autoTape) ?? d.autoTape
+        autoLoadTape = try c.decodeIfPresent(Bool.self, forKey: .autoLoadTape) ?? d.autoLoadTape
         tapeSound = try c.decodeIfPresent(Bool.self, forKey: .tapeSound) ?? d.tapeSound
         muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? d.muted
         joystick = try c.decodeIfPresent(JoystickMode.self, forKey: .joystick) ?? d.joystick

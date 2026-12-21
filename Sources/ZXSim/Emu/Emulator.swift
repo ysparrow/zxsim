@@ -42,6 +42,7 @@ enum EmuCommand: Sendable {
     case tapeSeek(Int)
     case setFastLoad(Bool)
     case setAutoTape(Bool)
+    case setAutoLoad(Bool)
     case setTapeSound(Bool)
 }
 
@@ -240,6 +241,7 @@ final class Emulator: @unchecked Sendable {
         case .tapeSeek(let i): if let t = zx_machine_tape(m) { zx_tape_seek_block(t, Int32(i)) }
         case .setFastLoad(let on): zx_machine_set_fast_load(m, on ? 1 : 0)
         case .setAutoTape(let on): zx_machine_set_auto_tape(m, on ? 1 : 0)
+        case .setAutoLoad(let on): zx_machine_set_auto_load(m, on ? 1 : 0)
         case .setTapeSound(let on): zx_machine_set_tape_sound(m, on ? 1 : 0)
         }
         publishStatus(m, &st, force: true)

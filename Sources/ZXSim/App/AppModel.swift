@@ -145,6 +145,7 @@ final class AppModel: NSObject, NSWindowDelegate {
         guard emulator != nil else { return }
         if old?.fastLoad != prefs.fastLoad { emulator.send(.setFastLoad(prefs.fastLoad)) }
         if old?.autoTape != prefs.autoTape { emulator.send(.setAutoTape(prefs.autoTape)) }
+        if old?.autoLoadTape != prefs.autoLoadTape { emulator.send(.setAutoLoad(prefs.autoLoadTape)) }
         if old?.tapeSound != prefs.tapeSound { emulator.send(.setTapeSound(prefs.tapeSound)) }
         if old?.muted != prefs.muted { audio.setMuted(prefs.muted) }
         if old?.joystick != prefs.joystick { input.joystick = prefs.joystick }

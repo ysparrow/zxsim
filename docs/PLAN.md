@@ -51,7 +51,7 @@ ROMs: the 48K ROM is freely distributable (Amstrad permission); TR-DOS ROM loade
   - App: Metal CRT shader.
   - Headless runner: `swift run -c release zxrun --help`.
 - Next:
-  - Auto-type LOAD "" when a tape is opened, and auto-play for custom loaders (e.g. the TZX of Exolon).
+  - Auto-play for custom loaders (e.g. the TZX of Exolon). Auto-type LOAD "" on tape open is done.
   - Interactive testing of the app (menus, keyboard, gamepad).
   - Tuning the CRT on real demos.
   - Signed/notarized .app.

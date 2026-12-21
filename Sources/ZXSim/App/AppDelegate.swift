@@ -115,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             item("Turbo (toggle; hold Tab for warp)", #selector(toggleTurbo), "t", [.command, .shift]),
             .separator(),
             item("Fast Load (ROM trap)", #selector(toggleFastLoad)),
+            item("Auto-Type LOAD \"\" When a Tape Is Opened", #selector(toggleAutoLoad)),
             item("Auto Tape Start", #selector(toggleAutoTape)),
             item("Tape Sound", #selector(toggleTapeSound)),
             item("Mute", #selector(toggleMute), "m", [.command, .shift]),
@@ -184,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(toggleTurbo): check(model.turboToggled)
         case #selector(toggleFastLoad): check(model.prefs.fastLoad)
         case #selector(toggleAutoTape): check(model.prefs.autoTape)
+        case #selector(toggleAutoLoad): check(model.prefs.autoLoadTape)
         case #selector(toggleTapeSound): check(model.prefs.tapeSound)
         case #selector(toggleMute): check(model.prefs.muted)
         case #selector(setJoystick(_:)): check(model.prefs.joystick.rawValue == menuItem.tag)
@@ -226,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func toggleTurbo() { model.toggleTurbo() }
     @objc func toggleFastLoad() { model.prefs.fastLoad.toggle() }
     @objc func toggleAutoTape() { model.prefs.autoTape.toggle() }
+    @objc func toggleAutoLoad() { model.prefs.autoLoadTape.toggle() }
     @objc func toggleTapeSound() { model.prefs.tapeSound.toggle() }
     @objc func toggleMute() { model.prefs.muted.toggle() }
     @objc func setJoystick(_ s: NSMenuItem) { model.prefs.joystick = JoystickMode(rawValue: s.tag) ?? .keyboard }

@@ -86,6 +86,12 @@ int  zx_machine_trdos_paged(const ZXMachine *m);
 /* Reset into TR-DOS automatically when a disk is inserted with
  * zx_machine_load_file (default on). */
 void zx_machine_set_auto_trdos(ZXMachine *m, int on);
+/* Auto-LOAD (default off): when zx_machine_load_file opens a tape, reset to
+ * 48K BASIC and type LOAD "" (J, SYMBOL+P, SYMBOL+P, ENTER) once the ROM is
+ * ready (about 1 s of emulated time). */
+void zx_machine_set_auto_load(ZXMachine *m, int on);
+/* Run the same reset + LOAD "" sequence now. */
+void zx_machine_start_autoload(ZXMachine *m);
 /* Kempston on port 0x1F (A5 low decode), default on. */
 void zx_machine_set_kempston_enabled(ZXMachine *m, int on);
 /* ULA "issue 3" (default) or issue 2 EAR behaviour. */

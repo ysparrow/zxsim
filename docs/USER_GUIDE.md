@@ -29,7 +29,7 @@ There are several ways to open a file:
 
 | Type | What happens |
 |---|---|
-| `.tap` `.tzx` `.wav` | The tape is inserted, stopped and rewound. Type `LOAD ""` to load it (see [Tapes](#tapes)). |
+| `.tap` `.tzx` `.wav` | The tape is inserted and rewound. The machine resets to BASIC and types `LOAD ""` itself, so the program starts loading. With that option off, the tape is only inserted (see [Tapes](#tapes)). |
 | `.trd` `.scl` | The disk goes into drive A and the machine resets into TR-DOS (needs `trdos.rom`). |
 | `.sna` `.z80` | 48K snapshot: the program continues immediately. 128K snapshots are rejected. |
 | `.zip` | Opens the archive and loads the best file inside, in this order: tzx > tap > trd > scl > z80 > sna > wav. |
@@ -76,8 +76,9 @@ Useful sequences:
 ## Tapes
 
 ### Loading
-1. Open a `.tap`, `.tzx`, `.wav` or a `.zip` that contains one.
-2. Type `LOAD ""` and Return.
+Open a `.tap`, `.tzx`, `.wav` or a `.zip` that contains one. That's all: with **Machine → Auto-Type LOAD "" When a Tape Is Opened** on (the default), the machine resets to 48K BASIC and types `LOAD ""` and Return once the ROM is ready. Loading starts about 2 seconds after you open the file.
+
+With the option off, the tape is only inserted and whatever is running keeps running. Type `LOAD ""` yourself when you want to load, for example to load a second tape into a program that asks for it. **File → Insert Disk** and the tape menu never reset the machine.
 
 With **Machine → Fast Load (ROM trap)** on (the default), standard-speed blocks load instantly. Anything else plays in real time with the loading stripes in the border: turbo loaders, custom loaders, WAV recordings. Hold **Tab** to speed a real-time load up.
 
@@ -182,7 +183,7 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 | Machine | Reset | ⌘R |
 | Machine | Pause | ⌥⌘P |
 | Machine | Turbo | ⇧⌘T (hold Tab for warp) |
-| Machine | Fast Load, Auto Tape Start, Tape Sound | |
+| Machine | Fast Load, Auto-Type LOAD "" When a Tape Is Opened, Auto Tape Start, Tape Sound | |
 | Machine | Mute | ⇧⌘M |
 | Machine | Joystick / Arrow Keys | |
 | Machine | Show Spectrum Keyboard | ⌥⌘K |

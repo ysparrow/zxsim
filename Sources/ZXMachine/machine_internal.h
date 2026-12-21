@@ -59,6 +59,11 @@ struct ZXMachine {
 
     /* input */
     uint8_t  keys[8];
+    uint8_t  script_keys[8];     /* keys pressed by the auto-LOAD script (ORed with keys) */
+    int      auto_load;          /* reset + type LOAD "" when a tape is opened */
+    int      autotype_step;      /* -1 idle; otherwise index into the chord list */
+    uint64_t autotype_since;     /* frame count at reset / at the last key change */
+    int      autotype_down;      /* current chord is held */
     uint8_t  kempston;
     int      kempston_enabled;
     int      issue3;

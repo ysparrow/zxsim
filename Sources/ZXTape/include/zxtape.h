@@ -8,6 +8,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "zxinflate.h"   /* also used by the machine's ZIP reader */
 
 #ifdef __cplusplus
 extern "C" {

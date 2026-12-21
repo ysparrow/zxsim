@@ -165,40 +165,54 @@ static int dynamic(Inf *s)
     return codes(s, &lencode, &distcode);
 }
 
+/* Inflates a raw deflate stream starting at `s->in`. Returns 0 on success. */
+static int inflate_blocks(Inf *s)
+{
+    int last;
+    do {
+        last = getbits(s, 1);
+        int type = getbits(s, 2);
+        int r;
+        if (s->err) { r = -1; }
+        else if (type == 0) {
+            s->bitbuf = 0; s->bitcnt = 0;
+            if (s->pos + 4 > s->inlen) { r = -1; }
+            else {
+                uint32_t len = rd16(s->in + s->pos);
+                uint32_t nlen = rd16(s->in + s->pos + 2);
+                s->pos += 4;
+                if ((len ^ 0xFFFF) != nlen || s->pos + len > s->inlen) r = -1;
+                else {
+                    r = 0;
+                    for (uint32_t i = 0; i < len; i++) if (!put(s, s->in[s->pos++])) { r = -1; break; }
+                }
+            }
+        }
+        else if (type == 1) r = fixed(s);
+        else if (type == 2) r = dynamic(s);
+        else r = -1;
+        if (r != 0) return -1;
+    } while (!last);
+    return 0;
+}
+
+/* Decompresses a raw deflate stream (as stored in ZIP files). Returns a
+ * malloc'd buffer or NULL. */
+uint8_t *zx_inflate_raw(const uint8_t *src, size_t srclen, size_t *outlen)
+{
+    Inf s;
+    memset(&s, 0, sizeof s);
+    s.in = src;
+    s.inlen = srclen;
+    if (inflate_blocks(&s) != 0) { free(s.out); return NULL; }
+    if (!s.out) { s.out = (uint8_t *)malloc(1); if (!s.out) return NULL; }
+    *outlen = s.outlen;
+    return s.out;
+}
+
 /* Decompresses a zlib stream. Returns a malloc'd buffer or NULL. */
 uint8_t *zx_inflate_zlib(const uint8_t *src, size_t srclen, size_t *outlen)
 {
     if (srclen < 2 || (src[0] & 0x0F) != 8) return NULL;
-    Inf s;
-    memset(&s, 0, sizeof s);
-    s.in = src + 2;
-    s.inlen = srclen - 2;
-    int last;
-    do {
-        last = getbits(&s, 1);
-        int type = getbits(&s, 2);
-        int r;
-        if (s.err) { r = -1; }
-        else if (type == 0) {
-            s.bitbuf = 0; s.bitcnt = 0;
-            if (s.pos + 4 > s.inlen) { r = -1; }
-            else {
-                uint32_t len = rd16(s.in + s.pos);
-                uint32_t nlen = rd16(s.in + s.pos + 2);
-                s.pos += 4;
-                if ((len ^ 0xFFFF) != nlen || s.pos + len > s.inlen) r = -1;
-                else {
-                    r = 0;
-                    for (uint32_t i = 0; i < len; i++) if (!put(&s, s.in[s.pos++])) { r = -1; break; }
-                }
-            }
-        }
-        else if (type == 1) r = fixed(&s);
-        else if (type == 2) r = dynamic(&s);
-        else r = -1;
-        if (r != 0) { free(s.out); return NULL; }
-    } while (!last);
-    if (!s.out) { s.out = (uint8_t *)malloc(1); if (!s.out) return NULL; }
-    *outlen = s.outlen;
-    return s.out;
+    return zx_inflate_raw(src + 2, srclen - 2, outlen);
 }

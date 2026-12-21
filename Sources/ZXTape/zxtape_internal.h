@@ -3,6 +3,7 @@
 #define ZXTAPE_INTERNAL_H
 
 #include "zxtape.h"
+#include "zxinflate.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -95,6 +96,5 @@ void zx_wav_reset(ZXTape *t);
 int  zx_wav_step(ZXTape *t);   /* 1: pulse emitted, 0: stream finished */
 
 /* csw.c */
-uint8_t *zx_inflate_zlib(const uint8_t *src, size_t srclen, size_t *outlen);
 
 #endif

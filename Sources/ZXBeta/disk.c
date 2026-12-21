@@ -82,13 +82,20 @@ void zb_track_format_std(Track *t, int cyl, int interleave, const uint8_t *src)
 
 static void geometry_from_image(const uint8_t *d, size_t len, int *ncyl, int *nsides)
 {
-    int sides = 2;
+    int sides = 2, decl = 0;
     if (len >= 0x8E4) {
-        uint8_t ty = d[0x8E3];
+        uint8_t ty = d[0x8E3];                 /* disk type byte of the info sector */
         if ((ty == 0x18 || ty == 0x19) && len <= 327680) sides = 1;
+        /* Many images are cut after the last used track; the disk they came
+         * from had the full geometry declared here (the rest is blank). */
+        if (ty == 0x16) { sides = 2; decl = 80; }
+        else if (ty == 0x17) { sides = 2; decl = 40; }
+        else if (ty == 0x18) { sides = 1; decl = 80; }
+        else if (ty == 0x19) { sides = 1; decl = 40; }
     }
     size_t per = 4096u * (size_t)sides;
     size_t cyl = (len + per - 1) / per;
+    if (cyl < (size_t)decl) cyl = (size_t)decl;
     if (cyl < 1) cyl = 1;
     if (cyl > MAX_CYL) cyl = MAX_CYL;
     *ncyl = (int)cyl;

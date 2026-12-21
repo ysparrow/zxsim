@@ -297,7 +297,7 @@ func load(_ path: String) {
     let d = readFile(path)
     var err = [CChar](repeating: 0, count: 256)
     let ok = d.withUnsafeBufferPointer { zx_machine_load_file(m, $0.baseAddress, d.count, (path as NSString).lastPathComponent, &err, 256) }
-    let msg = String(cString: err)
+    let msg = String(decoding: err.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     if ok == 0 { die("load \(path) failed: \(msg)") }
     if !o.quiet { print("loaded \(path)" + (msg.isEmpty ? "" : " (\(msg))")) }
 }

@@ -19,11 +19,14 @@ protocol MachineCore: AnyObject {
     func fillStatus(_ s: inout EmuStatus, force: Bool)
     /// Unsaved data, reported while another machine is active (quit warnings depend on it).
     func fillUnsavedStatus(_ s: inout EmuStatus)
+    /// Called several times a second on every core, active or not, paused or not.
+    func tick(now: Double)
     func close()
 }
 
 extension MachineCore {
     func fillUnsavedStatus(_ s: inout EmuStatus) {}
+    func tick(now: Double) {}
 }
 
 /// What a core may do to the Emulator while handling a command.

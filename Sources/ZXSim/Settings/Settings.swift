@@ -189,6 +189,8 @@ struct AppPrefs: Codable, Equatable, Sendable {
     var glare = true
     /// Save a state when quitting and offer to resume it at the next launch.
     var autoSaveOnQuit = false
+    /// NES: exchange the two game controllers (player 1 and 2).
+    var swapControllers = false
 
     init() {}
 
@@ -209,15 +211,23 @@ struct AppPrefs: Codable, Equatable, Sendable {
         joystick = try c.decodeIfPresent(JoystickMode.self, forKey: .joystick) ?? d.joystick
         glare = try c.decodeIfPresent(Bool.self, forKey: .glare) ?? d.glare
         autoSaveOnQuit = try c.decodeIfPresent(Bool.self, forKey: .autoSaveOnQuit) ?? d.autoSaveOnQuit
+        swapControllers = try c.decodeIfPresent(Bool.self, forKey: .swapControllers) ?? d.swapControllers
     }
 }
 
 enum Persist {
+    /// Test and snapshot runs leave the user's preferences and recent documents alone.
+    static let disabled: Bool = {
+        let e = ProcessInfo.processInfo.environment
+        return e["ZXSIM_NO_PERSIST"] != nil || e["ZXSIM_SNAPSHOT"] != nil
+    }()
+
     static func load<T: Decodable>(_ type: T.Type, key: String) -> T? {
         guard let d = UserDefaults.standard.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(T.self, from: d)
     }
     static func save<T: Encodable>(_ v: T, key: String) {
+        if disabled { return }
         if let d = try? JSONEncoder().encode(v) { UserDefaults.standard.set(d, forKey: key) }
     }
 }

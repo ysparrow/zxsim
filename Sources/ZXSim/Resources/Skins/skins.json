@@ -1,0 +1,13 @@
+[
+  {"id": "walnut-console", "title": "Walnut Console TV (1970s)", "width": 2048, "height": 1390, "opening": [150, 170, 1330, 1039]},
+  {"id": "orange-portable", "title": "Orange Portable TV (1970s)", "width": 2048, "height": 1370, "opening": [150, 160, 1340, 1047]},
+  {"id": "black-aperture-grille", "title": "Black Trinitron-Style TV (1990s)", "width": 2048, "height": 1670, "opening": [214, 128, 1620, 1266]},
+  {"id": "silver-flat", "title": "Silver Flat-Screen TV (2000s)", "width": 2048, "height": 1440, "opening": [324, 112, 1400, 1094]},
+  {"id": "broadcast-monitor", "title": "Broadcast Studio Monitor", "width": 2048, "height": 1640, "opening": [234, 104, 1580, 1234]},
+  {"id": "rgb-monitor", "title": "8-Bit RGB Monitor (1980s)", "width": 2048, "height": 1650, "opening": [234, 206, 1580, 1234]},
+  {"id": "home-computer-monitor", "title": "Home Computer Monitor (1980s)", "width": 2048, "height": 1730, "opening": [224, 164, 1600, 1250]},
+  {"id": "vga-monitor", "title": "Beige PC Monitor (1990s)", "width": 2048, "height": 1740, "opening": [204, 176, 1640, 1281]},
+  {"id": "elektron-c380d", "title": "Електрон Ц-380Д (1980s)", "width": 2048, "height": 1392, "opening": [164, 166, 1316, 1028]},
+  {"id": "yunist-c401", "title": "Юність Ц-401, Red (1970s)", "width": 1800, "height": 1770, "opening": [196, 168, 1408, 1100]},
+  {"id": "sony-pvm-1344q", "title": "Sony PVM-1344Q (1988)", "width": 1960, "height": 1850, "opening": [230, 186, 1500, 1172]}
+]

@@ -2,12 +2,13 @@ import AppKit
 import UniformTypeIdentifiers
 
 /// Display Profiles: applying, saving, renaming, deleting, importing and exporting.
-/// A profile = the complete CRTSettings + Screen Glare + Aspect Correction + Frame Blending
+/// A profile = the complete CRTSettings + Screen Glare + Aspect Correction + Frame Blending + skin
 /// (`DisplayLook`). Built-in presets only change the CRT settings and are never modified.
 extension AppModel {
     /// The current look, as a profile would store it.
     var currentLook: DisplayLook {
-        DisplayLook(crt: settings, glare: prefs.glare, aspectCorrection: prefs.aspectCorrection, frameBlending: prefs.frameBlending)
+        DisplayLook(crt: settings, glare: prefs.glare, aspectCorrection: prefs.aspectCorrection, frameBlending: prefs.frameBlending,
+                    skin: prefs.skin)
     }
 
     var activeProfileIsModified: Bool { profileLibrary.isModified(current: currentLook) }
@@ -45,6 +46,7 @@ extension AppModel {
         if prefs.glare != look.glare { prefs.glare = look.glare }
         if prefs.aspectCorrection != look.aspectCorrection { prefs.aspectCorrection = look.aspectCorrection }
         if prefs.frameBlending != look.frameBlending { prefs.frameBlending = look.frameBlending }
+        if prefs.skin != look.skin { prefs.skin = look.skin }
         settings = look.crt
     }
 
@@ -53,7 +55,7 @@ extension AppModel {
     /// "Save as Profile…": asks for a name, refuses empty names, offers to overwrite a duplicate.
     func saveProfileAs() {
         var text = profileLibrary.activeProfile?.name ?? ""
-        var message = "Saves the current display settings (CRT sliders, Screen Glare, Aspect Correction and Frame Blending) under a name."
+        var message = "Saves the current display settings (CRT sliders, skin, Screen Glare, Aspect Correction and Frame Blending) under a name."
         while true {
             guard let raw = promptName(title: "Save as Profile", message: message, initial: text, button: "Save") else { return }
             text = raw

@@ -204,6 +204,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                  item("Blend Frames to Display Rate", #selector(toggleBlend)),
                  item("Show Status Overlay", #selector(toggleStatus))]
         disp.insert(item("Crop Overscan (NES)", #selector(toggleCrop)), at: disp.firstIndex { $0.action == #selector(toggleAspect) }!)
+        let skins = submenu("Skin", [item("None", #selector(setSkin(_:))), .separator()] + Skin.all.map {
+            let i = item($0.title, #selector(setSkin(_:))); i.representedObject = $0.id; return i
+        })
+        disp.insert(contentsOf: [skins, .separator()], at: disp.firstIndex { $0.action == #selector(toggleGlare) }!)
         let displayItem = submenu("Display", disp)
         main.addItem(displayItem)
         model.onProfilesChanged = { [weak self] in self?.rebuildProfileMenu() }
@@ -311,6 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(toggleCrop): check(nes && model.cropsOverscan); return usable
         case #selector(toggleBlend): check(model.prefs.frameBlending)
         case #selector(toggleStatus): check(model.prefs.showStatus)
+        case #selector(setSkin(_:)): check(Skin.find(model.prefs.skin)?.id == menuItem.representedObject as? String)
         case #selector(toggleGlare): check(model.prefs.glare)
         case #selector(toggleAutoSave): check(model.prefs.autoSaveOnQuit)
         case #selector(loadState): return model.states.hasQuickState
@@ -400,6 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func toggleAspect() { model.prefs.aspectCorrection.toggle() }
     @objc func toggleBlend() { model.prefs.frameBlending.toggle() }
     @objc func toggleStatus() { model.prefs.showStatus.toggle() }
+    @objc func setSkin(_ s: NSMenuItem) { model.prefs.skin = s.representedObject as? String }
     @objc func toggleGlare() { model.prefs.glare.toggle() }
 
     @objc func showHelp() {

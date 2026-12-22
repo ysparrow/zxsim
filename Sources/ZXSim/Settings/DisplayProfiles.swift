@@ -8,11 +8,14 @@ struct DisplayLook: Codable, Equatable, Sendable {
     var glare = true
     var aspectCorrection = true
     var frameBlending = true
+    /// Id of the skin (see Skin); nil: none.
+    var skin: String?
 
     init() {}
 
-    init(crt: CRTSettings, glare: Bool, aspectCorrection: Bool, frameBlending: Bool) {
+    init(crt: CRTSettings, glare: Bool, aspectCorrection: Bool, frameBlending: Bool, skin: String? = nil) {
         self.crt = crt; self.glare = glare; self.aspectCorrection = aspectCorrection; self.frameBlending = frameBlending
+        self.skin = skin
         normalize()
     }
 
@@ -24,6 +27,7 @@ struct DisplayLook: Codable, Equatable, Sendable {
         glare = (try? c.decodeIfPresent(Bool.self, forKey: .glare)) ?? d.glare
         aspectCorrection = (try? c.decodeIfPresent(Bool.self, forKey: .aspectCorrection)) ?? d.aspectCorrection
         frameBlending = (try? c.decodeIfPresent(Bool.self, forKey: .frameBlending)) ?? d.frameBlending
+        skin = try? c.decodeIfPresent(String.self, forKey: .skin)
         normalize()
     }
 
@@ -36,7 +40,7 @@ struct DisplayLook: Codable, Equatable, Sendable {
     /// Equality for the "modified" state: the preset label is irrelevant.
     func matches(_ other: DisplayLook) -> Bool {
         crt.sameLook(as: other.crt) && glare == other.glare
-            && aspectCorrection == other.aspectCorrection && frameBlending == other.frameBlending
+            && aspectCorrection == other.aspectCorrection && frameBlending == other.frameBlending && skin == other.skin
     }
 }
 

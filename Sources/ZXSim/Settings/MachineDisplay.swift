@@ -7,6 +7,7 @@ struct MachineDisplay: Equatable, Sendable {
     var glare = true
     var aspectCorrection = true
     var frameBlending = true
+    var skin: String?
     var activeProfileID: UUID?
     /// NES "Crop Overscan"; nil = not chosen, so the region decides.
     var cropOverscan: Bool?
@@ -25,7 +26,7 @@ enum MachineDisplayStore {
     static let nesCRTKey = "nes.crt.settings.v1", nesDisplayKey = "nes.display.v1"
 
     private struct NESDisplay: Codable {
-        var glare: Bool?, aspectCorrection: Bool?, frameBlending: Bool?, cropOverscan: Bool?
+        var glare: Bool?, aspectCorrection: Bool?, frameBlending: Bool?, cropOverscan: Bool?, skin: String?
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, _ key: String, _ defaults: UserDefaults) -> T? {
@@ -42,7 +43,7 @@ enum MachineDisplayStore {
         case .spectrum:
             let p = decode(AppPrefs.self, prefsKey, defaults) ?? AppPrefs()
             look = MachineDisplay(crt: decode(CRTSettings.self, crtKey, defaults) ?? CRTSettings(), glare: p.glare,
-                                  aspectCorrection: p.aspectCorrection, frameBlending: p.frameBlending)
+                                  aspectCorrection: p.aspectCorrection, frameBlending: p.frameBlending, skin: p.skin)
         case .nes:
             look = .nesDefault
             look.crt = decode(CRTSettings.self, nesCRTKey, defaults) ?? look.crt
@@ -51,6 +52,7 @@ enum MachineDisplayStore {
                 look.aspectCorrection = d.aspectCorrection ?? look.aspectCorrection
                 look.frameBlending = d.frameBlending ?? look.frameBlending
                 look.cropOverscan = d.cropOverscan
+                look.skin = d.skin
             }
         }
         look.activeProfileID = DisplayProfileStore.activeID(machine, defaults)
@@ -71,8 +73,9 @@ enum MachineDisplayStore {
             shared.glare = other.glare
             shared.aspectCorrection = other.aspectCorrection
             shared.frameBlending = other.frameBlending
+            shared.skin = other.skin
             encode(NESDisplay(glare: prefs.glare, aspectCorrection: prefs.aspectCorrection,
-                              frameBlending: prefs.frameBlending, cropOverscan: cropOverscan), nesDisplayKey, defaults)
+                              frameBlending: prefs.frameBlending, cropOverscan: cropOverscan, skin: prefs.skin), nesDisplayKey, defaults)
         }
         encode(shared, prefsKey, defaults)
     }

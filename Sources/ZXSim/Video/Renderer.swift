@@ -34,6 +34,16 @@ final class Renderer: NSObject, MTKViewDelegate {
     var glare = true
     private var bloomOn: Bool { glare && settings.bloom > 0.001 }
     var aspectCorrection = true
+    /// The television around the picture; nil: the picture fills the view.
+    var skin: Skin? {
+        didSet {
+            guard skin != oldValue else { return }
+            skinTexture = skin?.imageURL.flatMap { SkinTexture.load($0, device: device, queue: queue) }
+            if let skin, skinTexture == nil { logErr("cannot load the skin \(skin.id)") }
+        }
+    }
+    private var skinTexture: MTLTexture?
+    private var skinPipe: MTLRenderPipelineState?
     private(set) var crtAvailable = false
     private(set) var shaderStatus = "not compiled"
 
@@ -159,7 +169,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     private func pipeline(_ lib: MTLLibrary, _ vs: String, _ fs: String, _ fmt: MTLPixelFormat,
-                          constants: MTLFunctionConstantValues? = nil) -> MTLRenderPipelineState? {
+                          constants: MTLFunctionConstantValues? = nil, blended: Bool = false) -> MTLRenderPipelineState? {
         let d = MTLRenderPipelineDescriptor()
         d.vertexFunction = lib.makeFunction(name: vs)
         if let constants {
@@ -168,6 +178,13 @@ final class Renderer: NSObject, MTKViewDelegate {
             d.fragmentFunction = lib.makeFunction(name: fs)
         }
         d.colorAttachments[0].pixelFormat = fmt
+        if blended {                                    // premultiplied source over
+            d.colorAttachments[0].isBlendingEnabled = true
+            d.colorAttachments[0].sourceRGBBlendFactor = .one
+            d.colorAttachments[0].sourceAlphaBlendFactor = .one
+            d.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+            d.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        }
         do { return try device.makeRenderPipelineState(descriptor: d) } catch {
             logErr("pipeline \(fs) failed: \(error)"); return nil
         }
@@ -177,6 +194,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         do {
             let lib = try device.makeLibrary(source: RawShader.source, options: nil)
             rawPipe = pipeline(lib, "raw_vs", "raw_fs", displayFmt)
+            skinPipe = pipeline(lib, "skin_vs", "skin_fs", displayFmt, blended: true)
         } catch { logErr("raw shader compile failed: \(error)") }
 
         guard let url = ResourceLocator.url("CRT.metal"), let src = try? String(contentsOf: url, encoding: .utf8) else {
@@ -247,10 +265,32 @@ final class Renderer: NSObject, MTKViewDelegate {
     private func displayRect(_ w: Int, _ h: Int) -> SIMD4<Float> {
         let par: Float = aspectCorrection ? format.pixelAspect : 1.0
         let aspect = Float(W) * par / Float(H - 2 * cropY)
-        let dw = Float(w), dh = Float(h)
+        let size = SIMD2(Float(w), Float(h))
+        let area = drawnSkin?.layout(in: size).glass ?? SIMD4(0, 0, size.x, size.y)
+        let dw = area.z, dh = area.w
         var rw = dw, rh = dh
         if dw / dh > aspect { rw = dh * aspect } else { rh = dw / aspect }
-        return SIMD4((dw - rw) / 2, (dh - rh) / 2, rw, rh)
+        return SIMD4(area.x + (dw - rw) / 2, area.y + (dh - rh) / 2, rw, rh)
+    }
+
+    /// The skin, if it can be drawn.
+    private var drawnSkin: Skin? { skinTexture != nil && skinPipe != nil ? skin : nil }
+
+    /// Draws the skin over the finished picture.
+    private func encodeSkin(_ cb: MTLCommandBuffer, target: MTLTexture) {
+        guard let skin = drawnSkin, let skinPipe else { return }
+        let size = SIMD2(Float(target.width), Float(target.height))
+        var frame = skin.layout(in: size).frame / SIMD4(size.x, size.y, size.x, size.y)
+        let rpd = MTLRenderPassDescriptor()
+        rpd.colorAttachments[0].texture = target
+        rpd.colorAttachments[0].loadAction = .load
+        rpd.colorAttachments[0].storeAction = .store
+        guard let enc = cb.makeRenderCommandEncoder(descriptor: rpd) else { return }
+        enc.setRenderPipelineState(skinPipe)
+        enc.setVertexBytes(&frame, length: 16, index: 0)
+        enc.setFragmentTexture(skinTexture, index: 0)
+        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        enc.endEncoding()
     }
 
     private func makeUniforms(rect: SIMD4<Float>, alpha: Float, firstFrame: Bool) -> [Float] {
@@ -336,6 +376,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         } else {
             encodeCRT(cb, target: dtex, rect: rect, pal: pal, isNew: isNew, now: now)
         }
+        encodeSkin(cb, target: dtex)
         maybeSnapshot(cb, rect: rect, pal: pal, useCRT: useCRT, isNew: isNew, now: now, size: (dtex.width, dtex.height))
         cb.present(drawable)
         cb.commit()
@@ -498,6 +539,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         } else {
             encodeRaw(cb, target: t, rect: rect, pal: pal)
         }
+        encodeSkin(cb, target: t)
         if !unified, let blit = cb.makeBlitCommandEncoder() { blit.synchronize(resource: t); blit.endEncoding() }
         nonisolated(unsafe) let tex = t
         let w = size.0, h = size.1

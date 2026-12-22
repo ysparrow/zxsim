@@ -13,7 +13,7 @@
  *   mappers.c    mapper number -> ops table
  *   mapperNNN.c  one file per mapper family
  *   colour.c     composite signal and palette
- *   state.c      save states (not implemented yet)
+ *   state.c      save states (.nesstate)
  */
 #ifndef NES_INTERNAL_H
 #define NES_INTERNAL_H
@@ -127,6 +127,8 @@ struct NESCart {
 int  nes_cart_load(NESCart *c, const uint8_t *data, size_t len, const char *filename,
                    int info_only, char *err, size_t errlen);
 void nes_cart_free(NESCart *c);
+/* CRC-32 (the zlib one), continued from `crc`; start with 0. */
+uint32_t nes_crc32(uint32_t crc, const uint8_t *p, size_t n);
 /* Power on: RAM cleared (battery RAM kept), default maps, then ops->init. */
 void nes_cart_power(NESCart *c);
 
@@ -182,7 +184,7 @@ typedef struct NESPpu {
     uint8_t  spr_lo[8], spr_hi[8], spr_attr[8], spr_x[8];
     uint8_t  oam[256], sec[32], palette[32];
 
-    /* Derived from spr_* (nes_ppu_build_sprites); not part of a state. Per x:
+    /* Built from spr_* (nes_ppu_build_sprites) at the end of the fetches. Per x:
      * 0 = clear, else palette index 16-31, +32 behind the background,
      * +64 sprite 0. */
     uint8_t  spr_line[NES_SCREEN_W];
@@ -194,7 +196,7 @@ typedef struct NESPpu {
 
 void    nes_ppu_power(NESMachine *m);
 void    nes_ppu_reset(NESMachine *m);
-/* Rebuilds spr_line; call after loading spr_* from a state. */
+/* Rebuilds spr_line from spr_*. */
 void    nes_ppu_build_sprites(NESPpu *p);
 void    nes_ppu_tick(NESMachine *m);                                   /* one dot */
 uint8_t nes_ppu_read(NESMachine *m, uint16_t addr);                    /* $2000-$2007 */

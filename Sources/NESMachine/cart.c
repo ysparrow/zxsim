@@ -7,7 +7,7 @@
 
 static void set_err(char *err, size_t el, const char *msg) { if (err && el) snprintf(err, el, "%s", msg); }
 
-static uint32_t crc32_add(uint32_t crc, const uint8_t *p, size_t n)
+uint32_t nes_crc32(uint32_t crc, const uint8_t *p, size_t n)
 {
     static const uint32_t nibble[16] = {
         0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4, 0x4DB26158, 0x5005713C,
@@ -129,7 +129,7 @@ static int parse(NESCart *c, const uint8_t *d, size_t len, const char *name, int
     in->chr_ram = chr_ram;
     in->battery = (f6 & 2) != 0;
     in->nes20 = nes20;
-    in->crc32 = crc32_add(crc32_add(0, d + start, prg), d + start + prg, chr);
+    in->crc32 = nes_crc32(nes_crc32(0, d + start, prg), d + start + prg, chr);
     snprintf(in->name, sizeof in->name, "%s", name);
 
     NESRegion region = NES_REGION_AUTO;

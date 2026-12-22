@@ -283,7 +283,6 @@ A skin draws a television or monitor around the picture. Choose one in **Display
 | Home Computer Monitor (1980s) | the beige monitors sold with home computers |
 | Beige PC Monitor (1990s) | a 15-inch VGA monitor |
 | Електрон Ц-380Д (1980s) | the 51 cm colour set made in Lviv from 1984 |
-| Юність Ц-401, Red (1970s) | the 32 cm portable colour set made in Moscow from 1978, in red |
 | Sony PVM-1344Q (1988) | the 13-inch Trinitron professional video monitor |
 
 The skin works with every preset, Raw pixels included, and does not change the CRT values; choosing a built-in preset leaves it as it is. A display profile stores it. The Spectrum and the NES each remember their own. The picture keeps the size set by Window Size and the window grows around it, up to the size of the screen. In full screen the whole set is shown, so the picture is smaller than without a skin.

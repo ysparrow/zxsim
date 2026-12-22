@@ -13,7 +13,7 @@ final class SkinTests: XCTestCase {
     }
 
     func testEveryBundledSkinMatchesItsImage() throws {
-        XCTAssertEqual(Skin.all.count, 11)
+        XCTAssertEqual(Skin.all.count, 10)
         XCTAssertEqual(Set(Skin.all.map(\.id)).count, Skin.all.count)
         XCTAssertEqual(Set(Skin.all.map(\.title)).count, Skin.all.count)
         for s in Skin.all {

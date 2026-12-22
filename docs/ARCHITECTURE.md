@@ -52,6 +52,7 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
   - beam, mask and geometry, per display refresh.
 
   Textures follow the frame's `FrameFormat`. The processed image can be wider than the source (`hScale`, 2 for the NES); beam widths and jitter stay in source pixels. Frame blending is skipped when the display rate is an integer multiple of the content rate (`Video/FrameBlend.swift`).
+- **NES in the app:** `Emu/NESCore.swift` wraps `NESMachine`, writes the battery saves and swaps cartridges and states; `Emu/NESSaves.swift` holds the save folder, the ROM index (CRC → file and region) and the routing of files to a machine; `Input/NESInput.swift` maps keys and pads; `App/AppModel+Machines.swift` switches machines.
 - **Input:** `Input/` maps Mac key codes onto the 8×5 matrix and handles joystick modes and GameController pads.
 - **UI:** `App/`, `UI/` and `Settings/` hold the menus, the settings panel, the tape block list, the on-screen keyboard and the persisted settings.
 - **Save states:** `App/StateManager.swift` implements the File menu items and the auto-save. `Emu/StateSupport.swift` wraps the C API, renders the thumbnail and manages the States folder. `UI/StatesWindow.swift` is the browser. The machine is only touched by the `saveState`, `loadState` and `exportZ80` commands on the emulation thread.

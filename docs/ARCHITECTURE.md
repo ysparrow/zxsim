@@ -38,10 +38,11 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
 
 ## App (Sources/ZXSim)
 
-- **Threads:** the emulation runs on a dedicated thread (`Emu/Emulator.swift`) that owns the `ZXMachine`.
+- **Threads:** the emulation runs on a dedicated thread (`Emu/Emulator.swift`) that owns the machines.
+  - Each machine is a `MachineCore` (`Emu/MachineCore.swift`); `Emu/SpectrumCore.swift` wraps the `ZXMachine`. Only the active core runs (`EmuCommand.activate`); machine-specific commands reach their own core (`EmuCommand.target`), and unsaved disks and recordings stay in `EmuStatus` whichever core is active.
   - The UI sends commands to it through a lock-protected queue; nothing else calls into the machine.
-  - Finished frames go to the renderer through a triple buffer (`Emu/FrameMailbox.swift`).
-  - Audio goes through a ring buffer (`Audio/AudioOutput.swift`, AVAudioEngine). Its fill level paces emulation at 50.08 Hz.
+  - Finished frames go to the renderer through a triple buffer (`Emu/FrameMailbox.swift`); each carries a `FrameFormat` (machine, size, bytes per pixel, pixel aspect, frame duration).
+  - Audio goes through a ring buffer (`Audio/AudioOutput.swift`, AVAudioEngine). Its fill level paces emulation at the machine's frame rate (50.08 Hz for the Spectrum).
 - **Rendering:** `Video/Renderer.swift` uses Metal; `Resources/CRT.metal` is compiled at run time. The passes are:
   - palette;
   - PAL composite low-pass, at the 7 MHz pixel clock;
@@ -49,6 +50,8 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
   - frame blending to the display rate;
   - bloom;
   - beam, mask and geometry, per display refresh.
+
+  Textures follow the frame's `FrameFormat`. The processed image can be wider than the source (`hScale`, 2 for the NES); beam widths and jitter stay in source pixels. Frame blending is skipped when the display rate is an integer multiple of the content rate (`Video/FrameBlend.swift`).
 - **Input:** `Input/` maps Mac key codes onto the 8×5 matrix and handles joystick modes and GameController pads.
 - **UI:** `App/`, `UI/` and `Settings/` hold the menus, the settings panel, the tape block list, the on-screen keyboard and the persisted settings.
 - **Save states:** `App/StateManager.swift` implements the File menu items and the auto-save. `Emu/StateSupport.swift` wraps the C API, renders the thumbnail and manages the States folder. `UI/StatesWindow.swift` is the browser. The machine is only touched by the `saveState`, `loadState` and `exportZ80` commands on the emulation thread.

@@ -1,7 +1,9 @@
 // CRT.metal - ZXSim CRT pipeline (compiled at runtime by Renderer.swift).
 //
 // Passes
-//   frame_fs   (once per emulated frame, 352x296, RGBA16F linear light)
+//   frame_fs   (once per emulated frame, RGBA16F linear light; 352x296 for the
+//              Spectrum. The processed image may be `hScale` times wider than
+//              the source.)
 //              palette -> PAL composite model (YUV low-pass at the 7 MHz pixel
 //              clock, optional delay-line chroma averaging) -> linear light
 //              -> phosphor persistence against the previous frame.
@@ -16,7 +18,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Must match Renderer.makeUniforms() (32 floats, same order).
+// Must match Renderer.makeUniforms() (36 floats, same order).
 struct Uniforms {
     float palEnabled;    // 0
     float sigmaC;        // 1  chroma low-pass sigma, pixels
@@ -47,12 +49,21 @@ struct Uniforms {
     float rectW;         // 26
     float rectH;         // 27
     float bloomRadius;   // 28
-    float srcW;          // 29
+    float srcW;          // 29  source pixels (before hScale)
     float srcH;          // 30
     float glare;         // 31  1 = bright pixels widen the beam (halation)
+    float hScale;        // 32  processed width / source width
+    float cropY;         // 33  source lines hidden at the top and at the bottom
+    float hRadius;       // 34  horizontal beam loop radius, processed pixels
+    float indexMask;     // 35  palette size - 1
 };
 
 struct VOut { float4 pos [[position]]; };
+
+// display_fs is compiled twice. A processed image wider than the source needs a
+// wider beam loop (u.hRadius); for the Spectrum the radius stays a compile-time
+// 2, since a run-time loop bound changes the generated floating-point code.
+constant bool kWideBeam [[function_constant(0)]];
 
 vertex VOut fs_vs(uint vid [[vertex_id]]) {
     float2 p = float2(float((vid << 1) & 2u), float(vid & 2u));
@@ -80,7 +91,10 @@ fragment float4 frame_fs(VOut in [[stage_in]],
                          constant float4* pal [[buffer(1)]])
 {
     int W = int(idx.get_width()), H = int(idx.get_height());
-    int2 p = clamp(int2(in.pos.xy), int2(0), int2(W - 1, H - 1));
+    // `op` is the output (processed) pixel, `p` the source pixel under it.
+    int2 op = clamp(int2(in.pos.xy), int2(0), int2(int(prev.get_width()) - 1, H - 1));
+    int2 p = int2(op.x / max(int(u.hScale), 1), op.y);
+    uint mask = uint(u.indexMask);
     float3 yuv;
     if (u.palEnabled > 0.5) {
         // One pixel = one sample of the 7 MHz pixel clock. Luma and chroma are
@@ -96,11 +110,11 @@ fragment float4 frame_fs(VOut in [[stage_in]],
             float d2 = float(i * i);
             float gl = exp(-d2 / (2.0 * sl * sl));
             float gc = exp(-d2 / (2.0 * sc * sc));
-            float3 a = rgb2yuv(pal[idx.read(uint2(x, p.y)).r & 15u].rgb);
+            float3 a = rgb2yuv(pal[idx.read(uint2(x, p.y)).r & mask].rgb);
             yAcc += a.x * gl; wy += gl;
             c0 += a.yz * gc;  wc += gc;
             if (useDL) {
-                float3 b = rgb2yuv(pal[idx.read(uint2(x, p.y - 1)).r & 15u].rgb);
+                float3 b = rgb2yuv(pal[idx.read(uint2(x, p.y - 1)).r & mask].rgb);
                 c1 += b.yz * gc;
             }
         }
@@ -110,13 +124,13 @@ fragment float4 frame_fs(VOut in [[stage_in]],
         if (useDL) c = mix(c, 0.5 * (c + c1 / wc), u.delayLine);
         yuv = float3(yAcc / wy, c * u.saturation);
     } else {
-        float3 a = rgb2yuv(pal[idx.read(uint2(p)).r & 15u].rgb);
+        float3 a = rgb2yuv(pal[idx.read(uint2(p)).r & mask].rgb);
         yuv = float3(a.x, a.yz * u.saturation);
     }
     float3 rgb = clamp(yuv2rgb(yuv), 0.0, 1.0);
     float3 lin = pow(rgb, float3(u.crtGamma)) * u.brightness;   // linear light
     // Phosphor persistence in linear light (emitted light adds).
-    float3 old = prev.read(uint2(p)).rgb;
+    float3 old = prev.read(uint2(op)).rgb;
     return float4(u.phosphorDecay > 0.0 ? mix(lin, old, u.phosphorDecay) : lin, 1.0);
 }
 
@@ -189,7 +203,8 @@ fragment float4 display_fs(VOut in [[stage_in]],
 
     float2 suv = cs * 0.5 + 0.5;
     float2 srcSize = float2(u.srcW, u.srcH);
-    float2 sp = suv * srcSize;      // source-pixel coordinates, pixel centres at +0.5
+    // source-pixel coordinates, pixel centres at +0.5 (cropped lines are outside)
+    float2 sp = suv * float2(u.srcW, u.srcH - 2.0 * u.cropY) + float2(0.0, u.cropY);
 
     // Worn-TV horizontal jitter: per-scanline displacement + slow wobble.
     if (u.jitter > 0.0) {
@@ -202,7 +217,11 @@ fragment float4 display_fs(VOut in [[stage_in]],
     int W = int(srcSize.x), H = int(srcSize.y);
     int line0 = int(floor(sp.y));
     float fy = sp.y - (float(line0) + 0.5);
-    int x0 = int(floor(sp.x));
+    // Horizontally the beam is evaluated in processed pixels.
+    float px = sp.x * u.hScale;
+    int PW = W * int(u.hScale);
+    const int R = kWideBeam ? int(u.hRadius) : 2;
+    int x0 = int(floor(px));
     float3 col = float3(0.0), plain = float3(0.0);
     for (int k = -1; k <= 1; k++) {
         int L = clamp(line0 + k, 0, H - 1);
@@ -210,9 +229,9 @@ fragment float4 display_fs(VOut in [[stage_in]],
         float wyTri = max(0.0, 1.0 - abs(dy));
         float3 aBeam = float3(0.0), aPlain = float3(0.0);
         float sumWx = 0.0;
-        for (int xi = -2; xi <= 2; xi++) {
-            int X = clamp(x0 + xi, 0, W - 1);
-            float dx = sp.x - (float(x0 + xi) + 0.5);
+        for (int xi = -R; xi <= R; xi++) {
+            int X = clamp(x0 + xi, 0, PW - 1);
+            float dx = px - (float(x0 + xi) + 0.5);
             float3 t = img.read(uint2(X, L)).rgb;
             float lum = max(max(t.r, t.g), t.b);
             float b = pow(lum, 0.45);                        // perceptual brightness
@@ -220,7 +239,8 @@ fragment float4 display_fs(VOut in [[stage_in]],
             // neighbours (halation); off, every pixel gets the same profile.
             float bw = u.glare > 0.5 ? b : 0.5;
             float sy = mix(u.beamMin, u.beamMax, bw);
-            float sx = max(u.hSpot * (1.0 + 0.6 * bw * u.glare), 0.05);
+            // hSpot is in source pixels.
+            float sx = max(u.hSpot * (1.0 + 0.6 * bw * u.glare), 0.05) * u.hScale;
             float wx = exp(-dx * dx / (2.0 * sx * sx));
             float wyBeam = exp(-dy * dy / (2.0 * sy * sy)) * (0.4 / sy);   // energy-conserving
             aBeam += t * wx * wyBeam;
@@ -264,7 +284,10 @@ fragment float4 display_fs(VOut in [[stage_in]],
     col = col * m;
 
     // Bloom / halation is added after the mask (glass haze isn't masked).
-    if (u.bloom > 0.0) col += bloomTex.sample(lin, suv).rgb * u.bloom;
+    if (u.bloom > 0.0) {
+        float2 buv = u.cropY > 0.0 ? float2(suv.x, (suv.y * (u.srcH - 2.0 * u.cropY) + u.cropY) / u.srcH) : suv;
+        col += bloomTex.sample(lin, buv).rgb * u.bloom;
+    }
 
     return float4(max(col, 0.0) * edge, 1.0);
 }

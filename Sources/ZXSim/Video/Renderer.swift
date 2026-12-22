@@ -2,7 +2,6 @@ import AppKit
 import Metal
 import MetalKit
 import QuartzCore
-import ZXMachine
 
 /// Metal renderer. Raw path: index texture -> palette -> drawable. CRT path:
 /// frame pass (per emulated frame) -> blend -> bloom blur -> display pass (per refresh).
@@ -13,6 +12,10 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let mailbox: FrameMailbox
 
     var settings = CRTSettings() { didSet { if settings.palette != oldValue.palette { paletteCache = nil } } }
+    /// Palette of a machine other than the Spectrum (size a power of two, at most 512).
+    var paletteProvider: ((FrameFormat) -> [SIMD4<Float>]?)? { didSet { paletteCache = nil } }
+    /// Source lines hidden at the top and at the bottom, per machine.
+    var cropLines: [MachineKind: Int] = [:]
     var frameBlending = true
     /// Screen glare (bloom + brightness-dependent beam widening). See AppPrefs.glare.
     var glare = true
@@ -26,10 +29,23 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var blendPipe: MTLRenderPipelineState?
     private var blurPipe: MTLRenderPipelineState?
     private var displayPipe: MTLRenderPipelineState?
+    private var wideDisplayPipe: MTLRenderPipelineState?    // for hScale > 1
+    private var activeDisplayPipe: MTLRenderPipelineState? { hScale == 1 ? displayPipe : wideDisplayPipe }
     private var rawPipeFmt: MTLPixelFormat = .invalid
     private var displayFmt: MTLPixelFormat = .invalid
 
-    private let W = FrameMailbox.width, H = FrameMailbox.height
+    /// Geometry of the frame in the textures; they are rebuilt when it changes.
+    private var format = FrameFormat.spectrum
+    private var signalPhase = FrameSignalPhase()      // of the newest frame, for signal-level frame passes
+    /// Source size: the index texture.
+    private var W: Int { format.width }
+    private var H: Int { format.height }
+    /// Processed size (persisted and blended textures) is `hScale` times as wide.
+    private var hScale: Int { format.kind == .nes ? 2 : 1 }
+    private var PW: Int { W * hScale }
+    private var cropY: Int { min(max(cropLines[format.kind] ?? 0, 0), H / 4) }
+    private var blending = true
+    private var displayHz = 60.0
     private var idxTex: [MTLTexture] = []
     private var idxCursor = 0
     private var phos: [MTLTexture] = []
@@ -45,7 +61,15 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var lastSeq: UInt64 = 0
     private var tsCur = 0.0, tsPrev = 0.0
     private let startTime = CACurrentMediaTime()
-    private var paletteCache: [SIMD4<Float>]?
+    private var paletteCache: PaletteData?
+
+    private struct PaletteData {
+        let colours: [SIMD4<Float>]
+        /// Used when the palette is over the 4 KB setFragmentBytes limit. Never modified after creation,
+        /// so frames in flight keep a consistent copy.
+        let buffer: MTLBuffer?
+        let format: FrameFormat
+    }
 
     // Snapshot support (env ZXSIM_SNAPSHOT=/path.png [ZXSIM_SNAPSHOT_AFTER=seconds]).
     private var snapshotPath: String?
@@ -92,11 +116,13 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     private func makeTextures() {
-        idxTex = (0..<3).map { _ in tex(W, H, .r8Uint, cpu: true, rt: false) }
-        phos = (0..<3).map { _ in tex(W, H, .rgba16Float, cpu: false, rt: true) }
-        blendTex = tex(W, H, .rgba16Float, cpu: false, rt: true)
-        bloomA = tex(W / 2, H / 2, .rgba16Float, cpu: false, rt: true)
-        bloomB = tex(W / 2, H / 2, .rgba16Float, cpu: false, rt: true)
+        let idxFormat: MTLPixelFormat = format.bytesPerPixel == 2 ? .r16Uint : .r8Uint
+        idxTex = (0..<3).map { _ in tex(W, H, idxFormat, cpu: true, rt: false) }
+        phos = (0..<3).map { _ in tex(PW, H, .rgba16Float, cpu: false, rt: true) }
+        blendTex = tex(PW, H, .rgba16Float, cpu: false, rt: true)
+        bloomA = tex(PW / 2, H / 2, .rgba16Float, cpu: false, rt: true)
+        bloomB = tex(PW / 2, H / 2, .rgba16Float, cpu: false, rt: true)
+        idxCursor = 0; phosCur = 0
         // 1x1 black texture (bloom disabled path); zero-filled by upload.
         blackTex = tex(1, 1, .rgba16Float, cpu: true, rt: false)
         var zero = [UInt16](repeating: 0, count: 4)
@@ -115,10 +141,15 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
     }
 
-    private func pipeline(_ lib: MTLLibrary, _ vs: String, _ fs: String, _ fmt: MTLPixelFormat) -> MTLRenderPipelineState? {
+    private func pipeline(_ lib: MTLLibrary, _ vs: String, _ fs: String, _ fmt: MTLPixelFormat,
+                          constants: MTLFunctionConstantValues? = nil) -> MTLRenderPipelineState? {
         let d = MTLRenderPipelineDescriptor()
         d.vertexFunction = lib.makeFunction(name: vs)
-        d.fragmentFunction = lib.makeFunction(name: fs)
+        if let constants {
+            d.fragmentFunction = try? lib.makeFunction(name: fs, constantValues: constants)
+        } else {
+            d.fragmentFunction = lib.makeFunction(name: fs)
+        }
         d.colorAttachments[0].pixelFormat = fmt
         do { return try device.makeRenderPipelineState(descriptor: d) } catch {
             logErr("pipeline \(fs) failed: \(error)"); return nil
@@ -139,8 +170,15 @@ final class Renderer: NSObject, MTKViewDelegate {
             framePipe = pipeline(lib, "fs_vs", "frame_fs", .rgba16Float)
             blendPipe = pipeline(lib, "fs_vs", "blend_fs", .rgba16Float)
             blurPipe = pipeline(lib, "fs_vs", "blur_fs", .rgba16Float)
-            displayPipe = pipeline(lib, "fs_vs", "display_fs", displayFmt)
-            crtAvailable = framePipe != nil && blendPipe != nil && blurPipe != nil && displayPipe != nil
+            func display(wide: Bool) -> MTLRenderPipelineState? {
+                var wide = wide
+                let c = MTLFunctionConstantValues()
+                c.setConstantValue(&wide, type: .bool, index: 0)
+                return pipeline(lib, "fs_vs", "display_fs", displayFmt, constants: c)
+            }
+            displayPipe = display(wide: false)
+            wideDisplayPipe = display(wide: true)
+            crtAvailable = framePipe != nil && blendPipe != nil && blurPipe != nil && displayPipe != nil && wideDisplayPipe != nil
             shaderStatus = crtAvailable ? "CRT shader OK" : "CRT pipeline creation failed"
         } catch {
             shaderStatus = "CRT shader compile failed"
@@ -152,14 +190,45 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
-    private func palette() -> [SIMD4<Float>] {
-        if let p = paletteCache { return p }
-        let p = Palette.table(settings.palette); paletteCache = p; return p
+    /// New textures and no history: the machine (or its geometry) changed.
+    private func setFormat(_ f: FrameFormat) {
+        format = f
+        havePhos = false; havePrev = false
+        tsCur = 0; tsPrev = 0
+        blending = true
+        makeTextures()
+    }
+
+    private func palette() -> PaletteData {
+        if let p = paletteCache, p.format == format { return p }
+        let colours: [SIMD4<Float>]
+        if format.kind == .spectrum {
+            colours = Palette.table(settings.palette)
+        } else {
+            // Without a provider: greys by the NES level bits.
+            colours = paletteProvider?(format) ?? (0..<512).map { i in
+                let v = Float((i >> 4) & 3) / 3
+                return SIMD4(v, v, v, 1)
+            }
+        }
+        let length = colours.count * MemoryLayout<SIMD4<Float>>.stride
+        let buffer = length > 4096 ? device.makeBuffer(bytes: colours, length: length, options: .storageModeShared) : nil
+        let p = PaletteData(colours: colours, buffer: buffer, format: format)
+        paletteCache = p
+        return p
+    }
+
+    private func bind(_ pal: PaletteData, _ enc: MTLRenderCommandEncoder, index: Int) {
+        if let b = pal.buffer {
+            enc.setFragmentBuffer(b, offset: 0, index: index)
+        } else {
+            enc.setFragmentBytes(pal.colours, length: pal.colours.count * MemoryLayout<SIMD4<Float>>.stride, index: index)
+        }
     }
 
     private func displayRect(_ w: Int, _ h: Int) -> SIMD4<Float> {
-        let par: Float = aspectCorrection ? 1.0546 : 1.0
-        let aspect = Float(W) * par / Float(H)
+        let par: Float = aspectCorrection ? format.pixelAspect : 1.0
+        let aspect = Float(W) * par / Float(H - 2 * cropY)
         let dw = Float(w), dh = Float(h)
         var rw = dw, rh = dh
         if dw / dh > aspect { rw = dh * aspect } else { rh = dw / aspect }
@@ -171,6 +240,11 @@ final class Renderer: NSObject, MTKViewDelegate {
         // Gaussian low-pass whose -3 dB point is `bw`:  sigma_t = sqrt(ln2) / (2 pi bw);
         // in pixels: x pixelClock (7 MHz).
         func sigma(_ bwMHz: Float) -> Float { sqrt(Float(M_LN2)) / (2 * .pi * max(bwMHz, 0.05)) * 7.0 }
+        // Horizontal beam loop: 2 texels at the source resolution; with a wider processed
+        // image about 3 sigma (widest beam), at most 6.
+        let widest = max(s.hSpot * (glare ? 1.6 : 1), 0.05) * Float(hScale)
+        let hRadius: Float = hScale == 1 ? 2 : min(max((3 * widest).rounded(.up), 2), 6)
+        let mask = Float(palette().colours.count - 1)
         return [
             s.palEnabled ? 1 : 0, sigma(s.chromaBandwidthMHz), sigma(s.lumaBandwidthMHz), s.delayLine,
             firstFrame ? 0 : s.phosphorDecay, s.crtGamma, s.saturation, s.brightness,
@@ -180,6 +254,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             s.jitter, s.hum, Float(CACurrentMediaTime() - startTime), alpha,
             rect.x, rect.y, rect.z, rect.w,
             s.bloomRadius, Float(W), Float(H), glare ? 1 : 0,
+            Float(hScale), Float(cropY), hRadius, mask,
         ]
     }
 
@@ -206,15 +281,18 @@ final class Renderer: NSObject, MTKViewDelegate {
 
         let now = CACurrentMediaTime()
         let dtex = drawable.texture
-        let rect = displayRect(dtex.width, dtex.height)
+        // Nominal refresh rate: measured draw intervals are far too noisy for FrameBlend's threshold.
+        if let hz = view.window?.screen?.maximumFramesPerSecond, hz > 0 { displayHz = Double(hz) }
 
         // Upload the newest frame (if any).
         var isNew = false
         if let f = mailbox.latest() {
             if f.seq != lastSeq {
                 isNew = true; lastSeq = f.seq
+                if f.format != format { setFormat(f.format) }
+                signalPhase = f.phase
                 idxCursor = (idxCursor + 1) % 3
-                idxTex[idxCursor].replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: f.data, bytesPerRow: W)
+                idxTex[idxCursor].replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: f.data, bytesPerRow: W * format.bytesPerPixel)
                 tsPrev = tsCur; tsCur = f.timestamp
                 if tsPrev > 0 { dtMin = min(dtMin, tsCur - tsPrev); dtMax = max(dtMax, tsCur - tsPrev) }
             }
@@ -229,6 +307,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             cb.present(drawable); cb.commit(); return
         }
 
+        let rect = displayRect(dtex.width, dtex.height)
         let useCRT = crtAvailable && settings.preset != .raw
         let pal = palette()
         if !useCRT {
@@ -245,13 +324,29 @@ final class Renderer: NSObject, MTKViewDelegate {
         if now - fpsStart >= 1 { displayFPS = Double(fpsCount) / (now - fpsStart); fpsCount = 0; fpsStart = now }
     }
 
-    private func encodeRaw(_ cb: MTLCommandBuffer, target: MTLTexture, rect: SIMD4<Float>, pal: [SIMD4<Float>]) {
+    private func encodeRaw(_ cb: MTLCommandBuffer, target: MTLTexture, rect: SIMD4<Float>, pal: PaletteData) {
         guard let pipe = rawPipe else { return }
-        let ru: [Float] = [rect.x, rect.y, rect.z, rect.w, Float(W), Float(H)]
+        let ru: [Float] = [rect.x, rect.y, rect.z, rect.w, Float(W), Float(H), Float(cropY), Float(pal.colours.count - 1)]
         let idx = idxTex[idxCursor]
         encode(cb, target: target, pipe: pipe, textures: [idx]) { enc in
             enc.setFragmentBytes(ru, length: ru.count * 4, index: 0)
-            enc.setFragmentBytes(pal, length: pal.count * MemoryLayout<SIMD4<Float>>.stride, index: 1)
+            self.bind(pal, enc, index: 1)
+        }
+    }
+
+    /// The per-emulated-frame pass: index texture (+ previous persisted frame) -> linear light.
+    /// Machines with their own signal model get their pipeline and bindings here.
+    private func encodeFramePass(_ cb: MTLCommandBuffer, target: MTLTexture, previous: MTLTexture,
+                                 uniforms u: [Float], pal: PaletteData) {
+        let pipe: MTLRenderPipelineState?
+        switch format.kind {
+        case .spectrum: pipe = framePipe
+        case .nes: pipe = framePipe      // until the NES composite pass exists (it will use `signalPhase`)
+        }
+        guard let pipe else { return }
+        encode(cb, target: target, pipe: pipe, textures: [idxTex[idxCursor], previous]) { enc in
+            enc.setFragmentBytes(u, length: u.count * 4, index: 0)
+            self.bind(pal, enc, index: 1)
         }
     }
 
@@ -263,20 +358,15 @@ final class Renderer: NSObject, MTKViewDelegate {
         return Float(min(max((v - tsPrev) / dt, 0), 1))
     }
 
-    private func encodeCRT(_ cb: MTLCommandBuffer, target: MTLTexture, rect: SIMD4<Float>, pal: [SIMD4<Float>],
+    private func encodeCRT(_ cb: MTLCommandBuffer, target: MTLTexture, rect: SIMD4<Float>, pal: PaletteData,
                            isNew: Bool, now: Double) {
-        guard let framePipe, let blendPipe, let blurPipe, let displayPipe else { return }
+        guard framePipe != nil, let blendPipe, let blurPipe, let displayPipe = activeDisplayPipe else { return }
         var prevIdx = phosCur
         if isNew || !havePhos {
             let next = (phosCur + 1) % 3
             let first = !havePhos
             let u = makeUniforms(rect: rect, alpha: 1, firstFrame: first)
-            let idx = idxTex[idxCursor]
-            let prevTex = phos[phosCur]
-            encode(cb, target: phos[next], pipe: framePipe, textures: [idx, prevTex]) { enc in
-                enc.setFragmentBytes(u, length: u.count * 4, index: 0)
-                enc.setFragmentBytes(pal, length: pal.count * MemoryLayout<SIMD4<Float>>.stride, index: 1)
-            }
+            encodeFramePass(cb, target: phos[next], previous: phos[phosCur], uniforms: u, pal: pal)
             prevIdx = phosCur
             phosCur = next
             havePrev = havePhos            // there is a previous persisted frame only if phos was valid
@@ -286,7 +376,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
         let curTex = phos[phosCur]
         let prevTex = havePrev ? phos[prevIdx] : curTex
-        let alpha = havePrev ? blendAlpha(now: now) : 1
+        blending = FrameBlend.shouldBlend(displayHz: displayHz, contentHz: 1 / format.frameSeconds, wasBlending: blending)
+        let alpha = havePrev && blending ? blendAlpha(now: now) : 1
         alphaMin = min(alphaMin, alpha); alphaMax = max(alphaMax, alpha)
         let u = makeUniforms(rect: rect, alpha: alpha, firstFrame: false)
 
@@ -313,7 +404,7 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     // MARK: Snapshot (testing aid)
 
-    private func maybeSnapshot(_ cb: MTLCommandBuffer, rect: SIMD4<Float>, pal: [SIMD4<Float>], useCRT: Bool,
+    private func maybeSnapshot(_ cb: MTLCommandBuffer, rect: SIMD4<Float>, pal: PaletteData, useCRT: Bool,
                                isNew: Bool, now: Double, size: (Int, Int)) {
         guard let path = snapshotPath, !snapshotDone, now >= snapshotAt else { return }
         snapshotDone = true
@@ -321,7 +412,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         d.usage = [.renderTarget, .shaderRead]
         d.storageMode = unified ? .shared : .managed
         guard let t = device.makeTexture(descriptor: d) else { return }
-        if useCRT, let displayPipe {
+        if useCRT, let displayPipe = activeDisplayPipe {
             let u = makeUniforms(rect: rect, alpha: 1, firstFrame: false)
             var bloomTex: MTLTexture = blackTex
             if bloomOn { bloomTex = bloomB }

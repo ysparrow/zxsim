@@ -7,27 +7,44 @@ final class AppModel: NSObject, NSWindowDelegate {
     nonisolated static let fileExtensions: Set<String> = ["tap", "tzx", "wav", "trd", "scl", "sna", "z80", "zxstate", "zip", "nes", "nesstate"]
     static let tapeExtensions: Set<String> = ["tap", "tzx", "wav"]
 
+    /// The CRT settings of the machine whose look is live (`lookMachine`).
     var settings: CRTSettings {
         didSet {
-            if !suppressPersist { Persist.save(settings, key: "crt.settings.v1") }
+            if swappingLook { return }
+            if !suppressPersist { MachineDisplayStore.saveCRT(settings, lookMachine, defaults) }
             renderer?.settings = settings
-            if settingsPanel.settings != settings { settingsPanel.set(settings) }
+            if let p = settingsPanel, p.settings != settings { p.set(settings) }
             profilesChanged(persist: false)
         }
     }
     /// User-defined display profiles and the active one (see AppModel+Profiles.swift).
     var profileLibrary: DisplayProfileLibrary {
-        didSet { profilesChanged(persist: true) }
+        didSet { if !swappingLook { profilesChanged(persist: true) } }
     }
     /// Called whenever profiles, the active profile or the current look change (rebuilds the Display menu).
     var onProfilesChanged: (() -> Void)?
+    /// The display options in here (glare, aspect, blending) belong to `lookMachine`.
     var prefs: AppPrefs {
         didSet {
-            Persist.save(prefs, key: "app.prefs.v1")
+            if swappingLook { return }
+            savePrefs()
             applyPrefs(old: oldValue)
             profilesChanged(persist: false)
         }
     }
+
+    /// Each machine has its own look (see AppModel+Looks.swift).
+    var lookMachine = MachineKind.spectrum
+    var otherLook: MachineDisplay
+    /// NES "Crop Overscan"; nil = by region.
+    var cropOverscan: Bool?
+    var swappingLook = false
+    /// Region of the NES picture (titles, default crop).
+    var nesPALRegion = false
+    /// ZXSIM_PRESET: a built-in preset for both machines.
+    var forcedPreset: Preset?
+    var forcedGlare: Bool?      // ZXSIM_GLARE
+    let defaults: UserDefaults
 
     let audio = AudioOutput()
     let mailbox = FrameMailbox()
@@ -63,10 +80,16 @@ final class AppModel: NSObject, NSWindowDelegate {
     var trdosLoaded = false
     var suppressPersist = false
 
-    override init() {
-        settings = Persist.load(CRTSettings.self, key: "crt.settings.v1") ?? CRTSettings()
-        prefs = Persist.load(AppPrefs.self, key: "app.prefs.v1") ?? AppPrefs()
-        profileLibrary = DisplayProfileStore.load()
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let spectrum = MachineDisplayStore.load(.spectrum, defaults)
+        settings = spectrum.crt
+        prefs = defaults.data(forKey: MachineDisplayStore.prefsKey)
+            .flatMap { try? JSONDecoder().decode(AppPrefs.self, from: $0) } ?? AppPrefs()
+        profileLibrary = DisplayProfileStore.load(defaults)
+        let nes = MachineDisplayStore.load(.nes, defaults)
+        otherLook = nes
+        cropOverscan = nes.cropOverscan
         super.init()
         suppressPersist = Persist.disabled
     }
@@ -83,6 +106,7 @@ final class AppModel: NSObject, NSWindowDelegate {
         spectrumAvailable = rom != nil
         machine = rom == nil ? .nes : initial
         input.machine = machine
+        swapLook(to: machine)
 
         let scale = CGFloat(prefs.windowScale)
         let size = contentSize(scale: scale)
@@ -110,6 +134,7 @@ final class AppModel: NSObject, NSWindowDelegate {
             logErr("Metal is not available")
         }
 
+        renderer?.cropLines = [.nes: cropLines(.nes)]
         settingsPanel = SettingsPanel(settings: settings, model: self)
         settingsPanel.onChange = { [weak self] s in self?.settings = s }
         tapeWindow.onSeek = { [weak self] i in self?.emulator.send(.tapeSeek(i)) }
@@ -142,8 +167,12 @@ final class AppModel: NSObject, NSWindowDelegate {
 
         // Test hooks (used for headless verification).
         let env = ProcessInfo.processInfo.environment
-        if let p = env["ZXSIM_PRESET"], let preset = Preset(rawValue: p) { suppressPersist = true; profileLibrary.activeID = nil; settings = CRTSettings.make(preset) }
-        if let g = env["ZXSIM_GLARE"] { renderer?.glare = g != "0" }   // not persisted
+        if let p = env["ZXSIM_PRESET"], let preset = Preset(rawValue: p) {
+            suppressPersist = true; forcedPreset = preset
+            profileLibrary.activeID = nil; settings = CRTSettings.make(preset, for: lookMachine)
+        }
+        if let n = env["ZXSIM_SCALE"].flatMap(Int.init) { suppressPersist = true; prefs.windowScale = n }
+        if let g = env["ZXSIM_GLARE"] { forcedGlare = g != "0"; renderer?.glare = g != "0" }   // not persisted
         if env["ZXSIM_PRESS_KEY"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.emulator.send(.key(row: 0, bit: 1, pressed: true)) }
         }
@@ -161,7 +190,7 @@ final class AppModel: NSObject, NSWindowDelegate {
     private var geometry: (width: CGFloat, height: CGFloat, pixelAspect: CGFloat) {
         var f = FrameFormat.nominal(machine)
         if machine == .nes { f.pixelAspect = status.nes.pixelAspect }     // the region in use
-        let crop = renderer?.cropLines[machine] ?? 0
+        let crop = cropLines(machine)
         return (CGFloat(f.width), CGFloat(f.height - 2 * crop), CGFloat(f.pixelAspect))
     }
 
@@ -175,8 +204,10 @@ final class AppModel: NSObject, NSWindowDelegate {
 
     /// Resizes the window when the machine or the shape of its picture changed.
     func updateGeometry() {
+        updateRegion()
+        renderer?.cropLines = [.nes: cropLines(.nes)]
         let g = geometry
-        let now = [g.width, g.height, g.pixelAspect]
+        let now = [g.width, g.height, g.pixelAspect, prefs.aspectCorrection ? 1 : 0]
         guard now != shownGeometry, let window else { return }
         shownGeometry = now
         window.contentMinSize = minContentSize
@@ -485,10 +516,10 @@ final class AppModel: NSObject, NSWindowDelegate {
         if debugStatus {
             debugTick += 1
             if debugTick % 10 == 0, let r = renderer {
-                logErr(String(format: "emu %.2f fps  disp %.1f Hz  audioPaced=%d level=%dms underruns=%d  frameDt min/max %.1f/%.1f ms  blendAlpha[min..max] %.2f..%.2f",
+                logErr(String(format: "emu %.2f fps  disp %.1f Hz  audioPaced=%d level=%dms underruns=%d  frameDt min/max %.1f/%.1f ms  blendAlpha[min..max] %.2f..%.2f  gpu %.1fms",
                               status.fps, r.displayFPS, status.audioPaced ? 1 : 0,
                               Int(Double(status.audioLevel) / audio.sampleRate * 1000), status.underruns,
-                              r.dtMin * 1000, r.dtMax * 1000, r.alphaMin, r.alphaMax))
+                              r.dtMin * 1000, r.dtMax * 1000, r.alphaMin, r.alphaMax, r.gpuTimes.take() * 1000))
                 r.resetDebug()
             }
         }

@@ -202,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                  item("Aspect Correction (PAL pixel shape)", #selector(toggleAspect)),
                  item("Blend Frames to Display Rate", #selector(toggleBlend)),
                  item("Show Status Overlay", #selector(toggleStatus))]
+        disp.insert(item("Crop Overscan (NES)", #selector(toggleCrop)), at: disp.firstIndex { $0.action == #selector(toggleAspect) }!)
         let displayItem = submenu("Display", disp)
         main.addItem(displayItem)
         model.onProfilesChanged = { [weak self] in self?.rebuildProfileMenu() }
@@ -285,7 +286,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(toggleTapeSound): check(model.prefs.tapeSound); return usable
         case #selector(toggleMute): check(model.prefs.muted)
         case #selector(setJoystick(_:)): check(model.prefs.joystick.rawValue == menuItem.tag); return usable
-        case #selector(setPreset(_:)): check(model.profileLibrary.activeID == nil && Preset.allCases[menuItem.tag] == model.settings.preset)
+        case #selector(setPreset(_:)):
+            let p = Preset.allCases[menuItem.tag]
+            menuItem.title = p.title(for: model.lookMachine, palRegion: model.nesPALRegion)
+            check(model.profileLibrary.activeID == nil && p == model.settings.preset)
         case #selector(selectProfile(_:)):
             if let id = menuItem.representedObject as? UUID, let p = model.profileLibrary.profile(id: id) {
                 menuItem.title = model.profileLibrary.title(of: p, current: model.currentLook)
@@ -300,7 +304,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             }
             return model.activeProfileIsModified
         case #selector(setScale(_:)): check(model.prefs.windowScale == menuItem.tag)
-        case #selector(toggleAspect): check(model.prefs.aspectCorrection)
+        case #selector(toggleAspect):
+            menuItem.title = "Aspect Correction (\(nes ? "TV" : "PAL") pixel shape)"
+            check(model.prefs.aspectCorrection)
+        case #selector(toggleCrop): check(nes && model.cropsOverscan); return usable
         case #selector(toggleBlend): check(model.prefs.frameBlending)
         case #selector(toggleStatus): check(model.prefs.showStatus)
         case #selector(toggleGlare): check(model.prefs.glare)
@@ -324,7 +331,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         #selector(insertDisk(_:)), #selector(saveDisk(_:)), #selector(ejectDisk(_:)), #selector(ejectTape),
         #selector(loadTRDOSROM), #selector(exportSnapshot),
     ]
-    private static let nesOnly: Set<Selector> = [#selector(setNESRegion(_:)), #selector(powerCycle), #selector(swapControllers)]
+    private static let nesOnly: Set<Selector> = [#selector(setNESRegion(_:)), #selector(powerCycle), #selector(swapControllers),
+                                                 #selector(toggleCrop)]
 
     // MARK: Actions
 
@@ -386,6 +394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func manageProfiles() { model.manageProfiles() }
     @objc func showSettings() { model.settingsPanel.show() }
     @objc func setScale(_ s: NSMenuItem) { model.prefs.windowScale = s.tag; model.applyWindowScale() }
+    @objc func toggleCrop() { model.toggleCropOverscan() }
     @objc func toggleAspect() { model.prefs.aspectCorrection.toggle() }
     @objc func toggleBlend() { model.prefs.frameBlending.toggle() }
     @objc func toggleStatus() { model.prefs.showStatus.toggle() }

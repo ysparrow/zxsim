@@ -7,6 +7,8 @@
 //              palette -> PAL composite model (YUV low-pass at the 7 MHz pixel
 //              clock, optional delay-line chroma averaging) -> linear light
 //              -> phosphor persistence against the previous frame.
+//   nes_frame_fs  the same for the NES (512x240, two pixels per dot): a
+//              decoder of the PPU's composite signal (see NESComposite.swift).
 //   blend_fs   (per display refresh) mix of two consecutive persisted frames
 //              by emulated-frame timing (judder-free 50 Hz on 60/120 Hz panels).
 //   blur_fs    separable Gaussian at half resolution for bloom / halation.
@@ -83,6 +85,13 @@ inline float3 yuv2rgb(float3 c) {
                   c.x + 2.03211 * c.y);
 }
 
+// Common end of the frame passes: CRT gamma, brightness and phosphor persistence in
+// linear light (emitted light adds) against the previous persisted frame.
+inline float4 finishFrame(float3 rgb, constant Uniforms& u, float3 old) {
+    float3 lin = pow(rgb, float3(u.crtGamma)) * u.brightness;   // linear light
+    return float4(u.phosphorDecay > 0.0 ? mix(lin, old, u.phosphorDecay) : lin, 1.0);
+}
+
 // ---- Pass 1: palette + PAL composite + phosphor -------------------------------
 fragment float4 frame_fs(VOut in [[stage_in]],
                          texture2d<uint, access::read> idx [[texture(0)]],
@@ -128,10 +137,101 @@ fragment float4 frame_fs(VOut in [[stage_in]],
         yuv = float3(a.x, a.yz * u.saturation);
     }
     float3 rgb = clamp(yuv2rgb(yuv), 0.0, 1.0);
-    float3 lin = pow(rgb, float3(u.crtGamma)) * u.brightness;   // linear light
-    // Phosphor persistence in linear light (emitted light adds).
+    return finishFrame(rgb, u, prev.read(uint2(op)).rgb);
+}
+
+// ---- Pass 1 (NES): composite signal decoder -----------------------------------
+// Must match NESComposite.swift.
+constant int kNESTaps = 96;
+struct NESParams {
+    float phase;        // subcarrier phase of dot (0,0), 1/12 cycles
+    float phasePerLine;
+    float spd;          // samples per dot
+    float pal;          // 1: V switch on odd lines, delay line
+    float firstOdd;     // line 0 is an odd (-V) line
+    float count;        // kernel length
+    float radius;       // first tap = centre - radius
+    float dotCrawl;     // 0: no subcarrier in luma ... 1: the signal through the notch
+    float ref[24];      // (2cos, 2sin) of the reference at each phase
+    float lumaPlain[kNESTaps];
+    float lumaNotched[kNESTaps];
+    float chroma[kNESTaps];
+};
+
+// Phase of sample `n` of a line. On a PAL odd line the colour generator runs mirrored
+// about the U axis (13 - p), signal and reference alike, so flat colours are unchanged
+// while everything that is not flat chroma changes sign in V, as on a real set.
+inline int nesPhase(int n, bool mirrored) {
+    int p = n % 12;
+    if (p < 0) p += 12;
+    return mirrored ? (13 - p) % 12 : p;
+}
+
+fragment float4 nes_frame_fs(VOut in [[stage_in]],
+                             texture2d<ushort, access::read> idx [[texture(0)]],
+                             texture2d<float, access::read> prev [[texture(1)]],
+                             constant Uniforms& u [[buffer(0)]],
+                             constant float4* pal [[buffer(1)]],
+                             constant float* table [[buffer(2)]],     // 512x12 samples, 512 means
+                             constant NESParams& s [[buffer(3)]])
+{
+    int W = int(idx.get_width()), H = int(idx.get_height());
+    int2 op = clamp(int2(in.pos.xy), int2(0), int2(int(prev.get_width()) - 1, H - 1));
+    int x = op.x / 2, y = op.y;
     float3 old = prev.read(uint2(op)).rgb;
-    return float4(u.phosphorDecay > 0.0 ? mix(lin, old, u.phosphorDecay) : lin, 1.0);
+
+    if (u.palEnabled < 0.5) {                        // RGB monitor: the palette as it is
+        float3 c = pal[idx.read(uint2(x, y)).r & 511].rgb;
+        float luma = dot(c, float3(0.299, 0.587, 0.114));
+        return finishFrame(clamp(luma + (c - luma) * u.saturation, 0.0, 1.0), u, old);
+    }
+
+    int spd = int(s.spd), count = min(int(s.count), kNESTaps);
+    bool isPal = s.pal > 0.5;
+    bool odd = isPal && ((int(s.firstOdd) + y) & 1) != 0;
+    bool delayLine = isPal && u.delayLine > 0.001 && y > 0;
+    // First sample of the window (sample i of the line covers [i, i+1)).
+    int first = ((2 * op.x + 1) * spd) / 4 - int(s.radius);
+    int lineStart = int(s.phase) + y * int(s.phasePerLine);
+
+    // Walk the window dot by dot; outside the picture the edge dot goes on.
+    int dotX = (first + 1024 * spd) / spd - 1024;
+    int inDot = first - dotX * spd;
+    ushort c0 = idx.read(uint2(clamp(dotX, 0, W - 1), y)).r & 511;
+    ushort c1 = delayLine ? ushort(idx.read(uint2(clamp(dotX, 0, W - 1), y - 1)).r & 511) : c0;
+    int p0 = nesPhase(lineStart + first, false);
+    int p1 = nesPhase(lineStart - int(s.phasePerLine) + first, false);
+
+    float yPlain = 0.0, yNotched = 0.0;
+    float2 uv0 = float2(0.0), uv1 = float2(0.0);
+    constant float* mean = table + 512 * 12;
+    for (int j = 0; j < count; j++) {
+        int q = odd ? (13 - p0) % 12 : p0;
+        float v = table[int(c0) * 12 + q];
+        yPlain += s.lumaPlain[j] * mean[c0];
+        yNotched += s.lumaNotched[j] * v;
+        uv0 += s.chroma[j] * v * float2(s.ref[2 * q], s.ref[2 * q + 1]);
+        if (delayLine) {
+            int q1 = odd ? p1 : (13 - p1) % 12;      // the line above has the other parity
+            uv1 += s.chroma[j] * table[int(c1) * 12 + q1] * float2(s.ref[2 * q1], s.ref[2 * q1 + 1]);
+            p1 = p1 == 11 ? 0 : p1 + 1;
+        }
+        p0 = p0 == 11 ? 0 : p0 + 1;
+        if (++inDot == spd) {
+            inDot = 0;
+            dotX++;
+            c0 = idx.read(uint2(clamp(dotX, 0, W - 1), y)).r & 511;
+            if (delayLine) c1 = idx.read(uint2(clamp(dotX, 0, W - 1), y - 1)).r & 511;
+        }
+    }
+    float2 uv = delayLine ? mix(uv0, 0.5 * (uv0 + uv1), u.delayLine) : uv0;
+    uv *= u.saturation;
+    float luma = mix(yPlain, yNotched, s.dotCrawl);
+    // The matrix of colour.c.
+    float3 rgb = float3(luma + 1.140 * uv.y,
+                        luma - 0.395 * uv.x - 0.581 * uv.y,
+                        luma + 2.032 * uv.x);
+    return finishFrame(clamp(rgb, 0.0, 1.0), u, old);
 }
 
 // ---- Pass 2: temporal blend of two frames -------------------------------------
@@ -220,7 +320,7 @@ fragment float4 display_fs(VOut in [[stage_in]],
     // Horizontally the beam is evaluated in processed pixels.
     float px = sp.x * u.hScale;
     int PW = W * int(u.hScale);
-    const int R = kWideBeam ? int(u.hRadius) : 2;
+    const int R = 2;                     // the wide beam has its own, u.hRadius
     int x0 = int(floor(px));
     float3 col = float3(0.0), plain = float3(0.0);
     for (int k = -1; k <= 1; k++) {
@@ -229,23 +329,46 @@ fragment float4 display_fs(VOut in [[stage_in]],
         float wyTri = max(0.0, 1.0 - abs(dy));
         float3 aBeam = float3(0.0), aPlain = float3(0.0);
         float sumWx = 0.0;
-        for (int xi = -R; xi <= R; xi++) {
-            int X = clamp(x0 + xi, 0, PW - 1);
-            float dx = px - (float(x0 + xi) + 0.5);
-            float3 t = img.read(uint2(X, L)).rgb;
-            float lum = max(max(t.r, t.g), t.b);
-            float b = pow(lum, 0.45);                        // perceptual brightness
-            // With glare on, bright lines/spots widen and spill onto dark
-            // neighbours (halation); off, every pixel gets the same profile.
-            float bw = u.glare > 0.5 ? b : 0.5;
+        if (kWideBeam) {
+            // Processed images wider than the source (the NES). The same beam, but cheap
+            // enough for large windows: the profile's size comes once per line, from the
+            // brightness under the pixel, not from every texel; and the farther neighbouring
+            // line, which only reaches here with the tail of its profile, gets three taps.
+            float pc = clamp(px - 0.5, 0.0, float(PW - 1));
+            int i0 = int(pc);
+            float3 c = mix(img.read(uint2(i0, L)).rgb, img.read(uint2(min(i0 + 1, PW - 1), L)).rgb, fract(pc));
+            float bw = u.glare > 0.5 ? pow(max(max(c.r, c.g), c.b), 0.45) : 0.5;
             float sy = mix(u.beamMin, u.beamMax, bw);
-            // hSpot is in source pixels.
             float sx = max(u.hSpot * (1.0 + 0.6 * bw * u.glare), 0.05) * u.hScale;
-            float wx = exp(-dx * dx / (2.0 * sx * sx));
-            float wyBeam = exp(-dy * dy / (2.0 * sy * sy)) * (0.4 / sy);   // energy-conserving
-            aBeam += t * wx * wyBeam;
-            aPlain += t * wx * wyTri;
-            sumWx += wx;
+            float fall = -0.5 / (sx * sx);
+            int Rk = k != 0 && (k < 0) == (fy > 0.0) ? 1 : int(u.hRadius);
+            for (int xi = -Rk; xi <= Rk; xi++) {
+                float dx = px - (float(x0 + xi) + 0.5);
+                float wx = exp(dx * dx * fall);
+                aPlain += img.read(uint2(clamp(x0 + xi, 0, PW - 1), L)).rgb * wx;
+                sumWx += wx;
+            }
+            aBeam = aPlain * (exp(-dy * dy / (2.0 * sy * sy)) * (0.4 / sy));
+            aPlain *= wyTri;
+        } else {
+            for (int xi = -R; xi <= R; xi++) {
+                int X = clamp(x0 + xi, 0, PW - 1);
+                float dx = px - (float(x0 + xi) + 0.5);
+                float3 t = img.read(uint2(X, L)).rgb;
+                float lum = max(max(t.r, t.g), t.b);
+                float b = pow(lum, 0.45);                        // perceptual brightness
+                // With glare on, bright lines/spots widen and spill onto dark
+                // neighbours (halation); off, every pixel gets the same profile.
+                float bw = u.glare > 0.5 ? b : 0.5;
+                float sy = mix(u.beamMin, u.beamMax, bw);
+                // hSpot is in source pixels.
+                float sx = max(u.hSpot * (1.0 + 0.6 * bw * u.glare), 0.05) * u.hScale;
+                float wx = exp(-dx * dx / (2.0 * sx * sx));
+                float wyBeam = exp(-dy * dy / (2.0 * sy * sy)) * (0.4 / sy);   // energy-conserving
+                aBeam += t * wx * wyBeam;
+                aPlain += t * wx * wyTri;
+                sumWx += wx;
+            }
         }
         sumWx = max(sumWx, 1e-4);
         col += aBeam / sumWx;

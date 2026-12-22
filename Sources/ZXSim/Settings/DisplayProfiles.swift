@@ -144,7 +144,9 @@ struct DisplayProfileLibrary: Equatable, Sendable {
         a.compare(b, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
     }
 
-    static func isReserved(_ name: String) -> Bool { Preset.allCases.contains { same($0.title, name) } }
+    static func isReserved(_ name: String) -> Bool {
+        Preset.allCases.contains { same($0.title, name) || same($0.title(for: .nes, palRegion: false), name) }
+    }
 
     /// Validates a user-entered name. `excluding` is the profile being renamed (it may keep its own name).
     func validate(_ raw: String, excluding: UUID? = nil) -> Result<String, NameError> {
@@ -226,6 +228,13 @@ enum DisplayProfileStore {
         init(from decoder: Decoder) throws { value = try? DisplayProfile(from: decoder) }
     }
 
+    /// The NES's active profile; the profiles themselves are shared.
+    static let nesActiveKey = "display.activeProfile.nes.v1"
+
+    static func activeID(_ machine: MachineKind, _ defaults: UserDefaults = .standard) -> UUID? {
+        defaults.string(forKey: machine == .nes ? nesActiveKey : activeKey).flatMap { UUID(uuidString: $0) }
+    }
+
     static func load(_ defaults: UserDefaults = .standard) -> DisplayProfileLibrary {
         var profiles: [DisplayProfile] = []
         if let d = defaults.data(forKey: profilesKey), let items = try? JSONDecoder().decode([Lossy].self, from: d) {
@@ -235,8 +244,10 @@ enum DisplayProfileStore {
         return DisplayProfileLibrary(profiles: profiles, activeID: active)
     }
 
-    static func save(_ lib: DisplayProfileLibrary, _ defaults: UserDefaults = .standard) {
+    /// `machine` is the one whose active profile `lib.activeID` is.
+    static func save(_ lib: DisplayProfileLibrary, _ defaults: UserDefaults = .standard, machine: MachineKind = .spectrum) {
         if let d = try? JSONEncoder().encode(lib.profiles) { defaults.set(d, forKey: profilesKey) }
-        if let id = lib.activeID { defaults.set(id.uuidString, forKey: activeKey) } else { defaults.removeObject(forKey: activeKey) }
+        let key = machine == .nes ? nesActiveKey : activeKey
+        if let id = lib.activeID { defaults.set(id.uuidString, forKey: key) } else { defaults.removeObject(forKey: key) }
     }
 }

@@ -13,7 +13,7 @@ extension AppModel {
     var activeProfileIsModified: Bool { profileLibrary.isModified(current: currentLook) }
 
     func profilesChanged(persist: Bool) {
-        if persist && !suppressPersist { DisplayProfileStore.save(profileLibrary) }
+        if persist && !suppressPersist { DisplayProfileStore.save(profileLibrary, defaults, machine: lookMachine) }
         settingsPanel?.refreshProfiles()
         if persist { onProfilesChanged?() }
     }
@@ -23,7 +23,7 @@ extension AppModel {
     /// Selects a built-in preset (leaves any active profile; display options are untouched).
     func selectBuiltIn(_ p: Preset) {
         profileLibrary.activeID = nil
-        settings = CRTSettings.make(p)
+        settings = CRTSettings.make(p, for: lookMachine)
     }
 
     /// Keeps the current settings but detaches them from the active profile.
@@ -105,7 +105,13 @@ extension AppModel {
     func deleteProfile(_ id: UUID) {
         guard let p = profileLibrary.profile(id: id) else { return }
         guard confirm("Delete the profile “\(p.name)”?", "This cannot be undone. The current display settings stay as they are.", ok: "Delete", destructive: true) else { return }
+        removeProfile(id)
+    }
+
+    /// Deletes a profile; it may also be the other machine's active one.
+    func removeProfile(_ id: UUID) {
         profileLibrary.delete(id: id)
+        if otherLook.activeProfileID == id { otherLook.activeProfileID = nil }
     }
 
     func manageProfiles() { settingsPanel.showProfileManager() }

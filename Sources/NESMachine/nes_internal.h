@@ -7,8 +7,8 @@
  *
  *   machine.c    CPU bus, clocks, controllers, public API
  *   ppu.c        2C02 / 2C07 / Dendy PPU
- *   apu.c        APU (stub: silence)
- *   dma.c        OAM DMA (and later DMC DMA)
+ *   apu.c        APU: channels, frame counter, mixer, resampler
+ *   dma.c        OAM and DMC DMA
  *   cart.c       image parsing, default mapper behaviour, bank helpers
  *   mappers.c    mapper number -> ops table
  *   mapperNNN.c  one file per mapper family
@@ -203,6 +203,44 @@ static inline int nes_ppu_nmi(const NESPpu *p) { return (p->status & p->ctrl & 0
 
 /* --------------------------------------------------------------------- APU */
 #define NES_APU_MAX_PENDING 16384
+#define NES_APU_TAPS        24
+#define NES_APU_PHASES      64
+#define NES_APU_RING        32               /* power of two >= NES_APU_TAPS */
+
+typedef struct NESEnvelope { uint8_t reg, start, divider, decay; } NESEnvelope;   /* reg: $4000/$400C */
+
+typedef struct NESPulse {
+    NESEnvelope env;            /* bits 6-7 duty, 5 halt/loop, 4 constant, 0-3 volume */
+    uint8_t  sweep, sweep_divider, sweep_reload;
+    uint8_t  step, length;
+    uint16_t period;
+    uint64_t next;              /* cycle of the next timer expiry */
+} NESPulse;
+
+typedef struct NESTriangle {
+    uint8_t  linear_reg, linear, reload, step, length;
+    uint16_t period;
+    uint64_t next;
+} NESTriangle;
+
+typedef struct NESNoise {
+    NESEnvelope env;
+    uint8_t  mode, period, length;           /* period: table index */
+    uint16_t lfsr;
+    uint64_t next;
+} NESNoise;
+
+typedef struct NESDmc {
+    uint8_t  irq_enabled, loop, rate, level;
+    uint8_t  shift, bits, silence, buffer, buffer_full;
+    uint8_t  disable_delay;     /* cycles until a $4015 disable takes effect */
+    uint8_t  abort;             /* the pending DMA is cut off after its halt */
+    uint16_t sample_addr, sample_length, remaining;
+    uint64_t next;
+    uint64_t ready;             /* first cycle a newly started sample may fetch */
+    uint64_t ended;             /* when the last byte of a sample arrived */
+} NESDmc;
+
 typedef struct NESApu {
     NESRegion region;
     int       rate;                          /* output sample rate */
@@ -212,6 +250,44 @@ typedef struct NESApu {
     uint8_t   frame_irq, dmc_irq;
     uint8_t   dmc_request;                   /* a DMC DMA is wanted */
     uint16_t  dmc_address;
+    uint64_t  dmc_start;                     /* first cycle that may be its halt cycle */
+
+    uint64_t  cycle;                         /* CPU cycles since power-on; even = "get" */
+    /* Nothing but the resampler happens before this cycle. A channel that
+     * cannot be heard is caught up only then. */
+    uint64_t  event;
+    NESPulse    pulse[2];
+    NESTriangle tri;
+    NESNoise    noise;
+    NESDmc      dmc;
+    uint8_t   enabled;                       /* $4015 bits 0-3 */
+    uint8_t   length_clocked;                /* channels whose length counted this cycle */
+    uint8_t   halt;                          /* the halt flags as the length counters see them */
+    uint8_t   write_pending, load_pending;   /* halt/length writes of the last cycle */
+    uint8_t   load_value[4];
+
+    /* frame counter */
+    uint64_t  frame_base, frame_next;        /* cycle of the sequencer reset and of its next step */
+    uint8_t   frame_mode;                    /* $4017 as last written (bit 7: 5-step) */
+    uint8_t   frame_active;                  /* 1 = the sequencer runs 5-step */
+    uint8_t   frame_delay;                   /* cycles until a $4017 write takes effect */
+    uint8_t   frame_irq_clear;               /* $4015 was read: clear at the next get cycle */
+
+    /* output synthesis (all integers; levels are Q24) */
+    uint32_t  mix_key;                       /* channel outputs behind `level` */
+    int32_t   level;
+    uint32_t  ring_pos;
+    int64_t   ring[NES_APU_RING];            /* band-limited deltas, Q39 */
+    int64_t   integ;                         /* Q39 */
+    int64_t   hp1_in, hp1_out, hp2_out, lp_out;
+
+    /* Derived from the output rate (nes_apu_set_rate); not part of a state. */
+    int32_t   hp1_a, hp2_a, lp_b;                        /* Q30 */
+    int32_t   kernel[NES_APU_PHASES][NES_APU_TAPS];      /* Q15, each row sums to 1 */
+
+    /* Samples waiting for the front end; not part of a state. */
+    uint32_t  out_head;
+    float     out[NES_APU_MAX_PENDING];
 } NESApu;
 
 void    nes_apu_init(NESApu *a, NESRegion r, int rate);                /* power on */
@@ -222,13 +298,23 @@ void    nes_apu_clock(NESApu *a);                                      /* one CP
 uint8_t nes_apu_read_status(NESApu *a, uint8_t open_bus);              /* $4015 */
 uint8_t nes_apu_peek_status(const NESApu *a);
 void    nes_apu_write(NESApu *a, uint16_t addr, uint8_t value);        /* $4000-$4013, $4015, $4017 */
-static inline int nes_apu_irq(const NESApu *a) { return a->frame_irq || a->dmc_irq; }
+/* The frame flag is visible in $4015 even while $4017 bit 6 inhibits the IRQ. */
+static inline int nes_apu_irq(const NESApu *a)
+{
+    return (a->frame_irq && !(a->frame_mode & 0x40)) || a->dmc_irq;
+}
 /* DMC sample fetch: dma.c asks while dmc_request is set and delivers the byte. */
 void    nes_apu_dmc_provide(NESApu *a, uint8_t value);
 size_t  nes_apu_read(NESApu *a, float *out, size_t max);
 
 /* ----------------------------------------------------------------- machine */
-typedef struct NESDma { uint8_t oam_pending, page; } NESDma;
+typedef struct NESDma {
+    uint8_t  oam_pending, page;
+    uint8_t  cpu_bus;           /* the 2A03's internal data bus: CPU accesses only */
+    uint64_t pad_read[2];       /* cycle of the last read of $4016/$4017 */
+    uint8_t  pad_bit[2];        /* ... and the bit it returned */
+    uint64_t strobe_cycle;      /* when the strobe was last raised */
+} NESDma;
 
 struct NESMachine {
     M6502  cpu;
@@ -254,6 +340,10 @@ struct NESMachine {
 /* One read or write cycle on the CPU bus: clocks, then the access. */
 uint8_t nes_bus_read(NESMachine *m, uint16_t addr);
 void    nes_bus_write(NESMachine *m, uint16_t addr, uint8_t value);
+/* A DMA read; `halted` is the address the CPU is stopped on. */
+uint8_t nes_bus_dma_read(NESMachine *m, uint16_t addr, uint16_t halted, int dmc);
+/* A cycle without a bus access. */
+void    nes_bus_idle(NESMachine *m);
 /* Runs pending DMA before the CPU's read of `addr` (the CPU is halted). */
 void    nes_dma_run(NESMachine *m, uint16_t addr);
 

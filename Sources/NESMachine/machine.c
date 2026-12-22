@@ -62,12 +62,18 @@ static inline void end_cycle(NESMachine *m, int is_write)
 static uint8_t read_pad(NESMachine *m, int port)
 {
     uint8_t bit;
-    if (m->strobe) {
+    /* The controller sees one clock for reads on consecutive cycles (DMA repeats them). */
+    const int again = m->dma.pad_read[port] && m->dma.pad_read[port] + 1 == m->cycles;
+    m->dma.pad_read[port] = m->cycles;
+    if (again) {
+        bit = m->dma.pad_bit[port];
+    } else if (m->strobe) {
         bit = m->pad[port] & 1;
     } else {
         bit = m->pad_shift[port] & 1;
         m->pad_shift[port] = (uint8_t)((m->pad_shift[port] >> 1) | 0x80);
     }
+    m->dma.pad_bit[port] = bit;
     return (uint8_t)((m->open_bus & 0xE0) | bit);
 }
 
@@ -78,14 +84,17 @@ uint8_t nes_bus_read(NESMachine *m, uint16_t addr)
     if (addr < 0x2000) v = m->ram[addr & 0x7FF];
     else if (addr < 0x4000) v = nes_ppu_read(m, addr);
     else if (addr == 0x4015) {
-        v = nes_apu_read_status(&m->apu, m->open_bus);   /* internal: the bus keeps its value */
+        /* Read inside the chip: the external bus keeps its value, and bit 5
+         * comes from the internal one, which DMC DMA does not drive. */
+        v = nes_apu_read_status(&m->apu, m->dma.cpu_bus);
+        m->dma.cpu_bus = v;
         end_cycle(m, 0);
         return v;
     }
     else if (addr == 0x4016 || addr == 0x4017) v = read_pad(m, addr & 1);
     else if (addr < 0x4020 || !m->has_cart) v = m->open_bus;
     else v = m->cart.ops->cpu_read(&m->cart, addr, m->open_bus);
-    m->open_bus = v;
+    m->open_bus = m->dma.cpu_bus = v;
     end_cycle(m, 0);
     return v;
 }
@@ -93,12 +102,18 @@ uint8_t nes_bus_read(NESMachine *m, uint16_t addr)
 void nes_bus_write(NESMachine *m, uint16_t addr, uint8_t value)
 {
     begin_cycle(m, 1);
-    m->open_bus = value;
+    m->open_bus = m->dma.cpu_bus = value;
     if (addr < 0x2000) m->ram[addr & 0x7FF] = value;
     else if (addr < 0x4000) nes_ppu_write(m, addr, value);
     else if (addr == 0x4014) { m->dma.oam_pending = 1; m->dma.page = value; }
     else if (addr == 0x4016) {
-        if (m->strobe && !(value & 1)) { m->pad_shift[0] = m->pad[0]; m->pad_shift[1] = m->pad[1]; }
+        /* The strobe pin only changes going into a put (odd) cycle: a pulse
+         * that covers none never reaches the controllers. */
+        if (!m->strobe && (value & 1)) m->dma.strobe_cycle = m->cycles;
+        if (m->strobe && !(value & 1) && ((m->cycles & 1) || m->cycles - m->dma.strobe_cycle >= 2)) {
+            m->pad_shift[0] = m->pad[0];
+            m->pad_shift[1] = m->pad[1];
+        }
         m->strobe = value & 1;
     }
     else if (addr < 0x4018) nes_apu_write(&m->apu, addr, value);
@@ -109,10 +124,48 @@ void nes_bus_write(NESMachine *m, uint16_t addr, uint8_t value)
     end_cycle(m, 1);
 }
 
+uint8_t nes_bus_dma_read(NESMachine *m, uint16_t addr, uint16_t halted, int dmc)
+{
+    const int io = (addr & 0xFFE0) == 0x4000;
+    const int floating = addr >= 0x4000 && addr < 0x6000;    /* nothing drives the bus */
+    uint8_t v;
+    begin_cycle(m, 0);
+    if (io) v = m->open_bus;                    /* the registers decode the CPU's address */
+    else if (addr < 0x2000) v = m->ram[addr & 0x7FF];
+    else if (addr < 0x4000) v = nes_ppu_read(m, addr);
+    else if (addr < 0x4020 || !m->has_cart) v = m->open_bus;
+    else v = m->cart.ops->cpu_read(&m->cart, addr, m->open_bus);
+    m->open_bus = v;
+    /* While the CPU is stopped on $4000-$401F the registers are enabled for any
+     * address, by its low five bits (2A03 bus conflicts). $4015 is read inside
+     * the chip: OAM DMA gets it, a sample keeps the external byte. A controller
+     * is clocked; its bits show in a sample and on an open bus. */
+    if ((halted & 0xFFE0) == 0x4000) {
+        const unsigned reg = addr & 0x1F;
+        if (reg == 0x15) {
+            const uint8_t s = nes_apu_read_status(&m->apu, m->open_bus);
+            if (!dmc) v = s;
+            if (floating) m->open_bus = v;
+        } else if (reg == 0x16 || reg == 0x17) {
+            const uint8_t pad = read_pad(m, reg & 1);
+            if (floating || dmc) m->open_bus = v = (uint8_t)((v & 0xE0) | (pad & 0x1F));
+        }
+    }
+    end_cycle(m, 0);
+    return v;
+}
+
+void nes_bus_idle(NESMachine *m)
+{
+    begin_cycle(m, 0);
+    end_cycle(m, 0);
+}
+
 static uint8_t cpu_read_cb(void *ctx, uint16_t addr)
 {
     NESMachine *m = (NESMachine *)ctx;
-    if (m->dma.oam_pending) nes_dma_run(m, addr);
+    if (m->dma.oam_pending || (m->apu.dmc_request && m->cycles + 1 >= m->apu.dmc_start))
+        nes_dma_run(m, addr);
     return nes_bus_read(m, addr);
 }
 static void cpu_write_cb(void *ctx, uint16_t addr, uint8_t v) { nes_bus_write((NESMachine *)ctx, addr, v); }

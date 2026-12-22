@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// Central coordinator: owns the emulator, audio, renderer, input and windows.
 @MainActor
 final class AppModel: NSObject, NSWindowDelegate {
-    nonisolated static let fileExtensions: Set<String> = ["tap", "tzx", "wav", "trd", "scl", "sna", "z80", "zxstate", "zip"]
+    nonisolated static let fileExtensions: Set<String> = ["tap", "tzx", "wav", "trd", "scl", "sna", "z80", "zxstate", "zip", "nes", "nesstate"]
     static let tapeExtensions: Set<String> = ["tap", "tzx", "wav"]
 
     var settings: CRTSettings {
@@ -42,15 +42,23 @@ final class AppModel: NSObject, NSWindowDelegate {
     let keyboardOverlay = KeyboardOverlay()
     lazy var states = StateManager(model: self)
     var status = EmuStatus()
-    /// The active machine as last reported by the emulator; window geometry follows it.
-    private(set) var machine = MachineKind.spectrum
+    /// The active machine (only `switchMachine` changes it after launch).
+    var machine = MachineKind.spectrum
+    /// False while the app runs without the 48K ROM (NES only).
+    var spectrumAvailable = false
+    var nesLibrary = NESLibrary.standard
+    /// What the window was last sized for.
+    private var shownGeometry: [CGFloat] = []
+    private var geometryPending = false
+    private var controllers: [PadButtons] = []
+    private var shownSaveError: String?
     private(set) var paused = false
     private(set) var turboToggled = false
     private var turboHeld = false
     private var timer: Timer?
     private var diskURLs: [URL?] = [nil, nil, nil, nil]
     /// The .tap/.tzx file the current tape came from (nil for zip, wav, recorded or no tape).
-    private(set) var tapeURL: URL?
+    var tapeURL: URL?
     private(set) var recordArmed = false
     var trdosLoaded = false
     var suppressPersist = false
@@ -60,14 +68,21 @@ final class AppModel: NSObject, NSWindowDelegate {
         prefs = Persist.load(AppPrefs.self, key: "app.prefs.v1") ?? AppPrefs()
         profileLibrary = DisplayProfileStore.load()
         super.init()
+        suppressPersist = Persist.disabled
     }
 
     // MARK: Launch
 
-    func launch(rom: Data) {
+    /// `rom` is the Spectrum's; without it only the NES is available. `initial` is the machine to start on.
+    func launch(rom: Data?, initial: MachineKind = .spectrum) {
         if ProcessInfo.processInfo.environment["ZXSIM_NO_AUDIO"] == nil { audio.start() }
         let rate = Int(audio.sampleRate)
-        emulator = Emulator(rom: rom, ring: audio.ring, mailbox: mailbox, sampleRate: rate, audioAvailable: audio.started)
+        let store = BatteryStore.standard
+        emulator = Emulator(rom: rom, ring: audio.ring, mailbox: mailbox, sampleRate: rate, audioAvailable: audio.started,
+                            cores: [{ NESCore(sampleRate: $0, store: store) }])
+        spectrumAvailable = rom != nil
+        machine = rom == nil ? .nes : initial
+        input.machine = machine
 
         let scale = CGFloat(prefs.windowScale)
         let size = contentSize(scale: scale)
@@ -89,6 +104,7 @@ final class AppModel: NSObject, NSWindowDelegate {
             r.frameBlending = prefs.frameBlending
             r.glare = prefs.glare
             r.aspectCorrection = prefs.aspectCorrection
+            r.paletteProvider = { NESPalette.colours(region: $0.nesRegion) }
             logErr("renderer: \(r.shaderStatus), device \(r.device.name)")
         } else {
             logErr("Metal is not available")
@@ -103,12 +119,18 @@ final class AppModel: NSObject, NSWindowDelegate {
         input.onTurbo = { [weak self] on in self?.turboHeld = on; self?.updateTurbo() }
         input.onMatrixChange = { [weak self] k in self?.keyboardOverlay.highlight(k) }
         input.joystick = prefs.joystick
-        gamepad.onState = { [weak self] pads in self?.input.setGamepad(PadButtons.kempston(pads)) }
+        gamepad.onState = { [weak self] pads in
+            guard let self else { return }
+            self.controllers = pads
+            if self.machine == .nes { self.input.setNESControllers(pads) } else { self.input.setGamepad(PadButtons.kempston(pads)) }
+        }
         gamepad.start()
 
         emulator.start()
+        if machine == .nes { emulator.send(.activate(.nes)) }
+        input.swapControllers = prefs.swapControllers
         applyPrefs(old: nil)
-        if let d = RomManager.find("trdos.rom") { loadTRDOS(d) }
+        if spectrumAvailable, let d = RomManager.find("trdos.rom") { loadTRDOS(d) }
 
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -137,7 +159,8 @@ final class AppModel: NSObject, NSWindowDelegate {
 
     /// Width, visible height and pixel aspect of the active machine's picture.
     private var geometry: (width: CGFloat, height: CGFloat, pixelAspect: CGFloat) {
-        let f = FrameFormat.nominal(machine)
+        var f = FrameFormat.nominal(machine)
+        if machine == .nes { f.pixelAspect = status.nes.pixelAspect }     // the region in use
         let crop = renderer?.cropLines[machine] ?? 0
         return (CGFloat(f.width), CGFloat(f.height - 2 * crop), CGFloat(f.pixelAspect))
     }
@@ -148,6 +171,20 @@ final class AppModel: NSObject, NSWindowDelegate {
         let g = geometry
         let par: CGFloat = prefs.aspectCorrection ? g.pixelAspect : 1.0
         return NSSize(width: (g.width * scale * par).rounded(), height: g.height * scale)
+    }
+
+    /// Resizes the window when the machine or the shape of its picture changed.
+    func updateGeometry() {
+        let g = geometry
+        let now = [g.width, g.height, g.pixelAspect]
+        guard now != shownGeometry, let window else { return }
+        shownGeometry = now
+        window.contentMinSize = minContentSize
+        if window.styleMask.contains(.fullScreen) { geometryPending = true } else { applyWindowScale() }
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        if geometryPending { geometryPending = false; applyWindowScale() }
     }
 
     func applyWindowScale() {
@@ -167,14 +204,19 @@ final class AppModel: NSObject, NSWindowDelegate {
         renderer?.glare = prefs.glare
         renderer?.aspectCorrection = prefs.aspectCorrection
         guard emulator != nil else { return }
+        if old?.swapControllers != prefs.swapControllers { input.swapControllers = prefs.swapControllers }
+        if spectrumAvailable { sendSpectrumPrefs(old: old) }
+        if old?.muted != prefs.muted { audio.setMuted(prefs.muted) }
+        if old?.joystick != prefs.joystick { input.joystick = prefs.joystick }
+        if old == nil || old?.windowScale != prefs.windowScale || old?.aspectCorrection != prefs.aspectCorrection { applyWindowScale() }
+    }
+
+    func sendSpectrumPrefs(old: AppPrefs? = nil) {
         if old?.fastLoad != prefs.fastLoad { emulator.send(.setFastLoad(prefs.fastLoad)) }
         if old?.fastSave != prefs.fastSave { emulator.send(.setFastSave(prefs.fastSave)) }
         if old?.autoTape != prefs.autoTape { emulator.send(.setAutoTape(prefs.autoTape)) }
         if old?.autoLoadTape != prefs.autoLoadTape { emulator.send(.setAutoLoad(prefs.autoLoadTape)) }
         if old?.tapeSound != prefs.tapeSound { emulator.send(.setTapeSound(prefs.tapeSound)) }
-        if old?.muted != prefs.muted { audio.setMuted(prefs.muted) }
-        if old?.joystick != prefs.joystick { input.joystick = prefs.joystick }
-        if old == nil || old?.windowScale != prefs.windowScale || old?.aspectCorrection != prefs.aspectCorrection { applyWindowScale() }
     }
 
     // MARK: Machine control
@@ -193,16 +235,32 @@ final class AppModel: NSObject, NSWindowDelegate {
     func open(urls: [URL]) { for u in urls { open(url: u) } }
 
     func open(url: URL) {
+        switch FileRouter.route(url) {
+        case .unsupported:
+            alert("Unsupported file type", "ZXSim opens .tap .tzx .wav .trd .scl .sna .z80 .zxstate .nes .nesstate and .zip files.")
+        case .unreadable: alert("Could not read file", url.path)
+        case .nesState, .spectrumState: states.load(url: url)
+        case .nesROM(let rom): openNES(rom, url: url)
+        case .spectrum: openSpectrum(url: url)
+        }
+    }
+
+    private func openSpectrum(url: URL) {
         let ext = url.pathExtension.lowercased()
-        guard Self.fileExtensions.contains(ext) else { alert("Unsupported file type", "ZXSim opens .tap .tzx .wav .trd .scl .sna .z80 .zxstate and .zip files."); return }
-        if ext == "zxstate" { states.load(url: url); return }
         guard let data = try? Data(contentsOf: url) else { alert("Could not read file", url.path); return }
         let name = url.lastPathComponent
+        // Do not ask for the Spectrum ROM for an archive that holds nothing for it.
+        if !spectrumAvailable && ext == "zip"
+            && FileRouter.zipEntry(data, extensions: ["tzx", "tap", "trd", "scl", "z80", "sna", "wav"]) == nil {
+            alert("Could not open \(name)", "No supported file inside the ZIP"); return
+        }
+        guard ensureSpectrum() else { return }
         emulator.send(.loadFile(data, name: name) { [weak self] err in
             Task { @MainActor in
                 guard let self else { return }
                 if let err { self.alert("Could not open \(name)", err) } else {
-                    NSDocumentController.shared.noteNewRecentDocumentURL(url)
+                    self.switchMachine(.spectrum)
+                    self.noteRecent(url)
                     self.states.programOpened(file: name)
                     if ext == "trd" || ext == "scl" { self.diskURLs[0] = url }
                     if ext == "tap" || ext == "tzx" { self.tapeURL = url } else if Self.tapeExtensions.contains(ext) || ext == "zip" { self.tapeURL = nil }
@@ -219,7 +277,7 @@ final class AppModel: NSObject, NSWindowDelegate {
                 guard let self else { return }
                 if let err { self.alert("Could not insert \(name)", err) } else {
                     self.diskURLs[drive] = url
-                    NSDocumentController.shared.noteNewRecentDocumentURL(url)
+                    self.noteRecent(url)
                 }
             }
         })
@@ -267,6 +325,13 @@ final class AppModel: NSObject, NSWindowDelegate {
         let a = NSAlert()
         a.messageText = title; a.informativeText = text; a.alertStyle = .warning
         if let w = window, w.isVisible { a.beginSheetModal(for: w) } else { a.runModal() }
+    }
+
+    /// A warning that must be closed before the caller goes on.
+    func alertNow(_ title: String, _ text: String) {
+        let a = NSAlert()
+        a.messageText = title; a.informativeText = text; a.alertStyle = .warning
+        a.runModal()
     }
 
     // MARK: Tape recording (SAVE)
@@ -391,18 +456,17 @@ final class AppModel: NSObject, NSWindowDelegate {
 
     private func tick() {
         status = emulator.status()
-        if status.machine != machine {
-            machine = status.machine
-            window.contentMinSize = minContentSize
-            applyWindowScale()
-        }
-        var parts = [String(format: "%.1f fps", status.fps)]
+        updateGeometry()
+        if let e = status.nes.saveError, shownSaveError == nil { shownSaveError = e; alert("Could not save the game", e) }
+        if status.nes.saveError == nil { shownSaveError = nil }
+        var parts = machine == .nes ? nesStatusParts() : []
+        parts.append(String(format: "%.1f fps", status.fps))
         if status.turbo { parts.append("TURBO") }
         if status.paused { parts.append("PAUSED") }
-        if status.tapePresent {
+        if machine == .spectrum && status.tapePresent {
             parts.append("TAPE \(status.tapePlaying ? "▶" : "■") \(min(status.tapeBlock + 1, max(status.tapeBlockCount, 1)))/\(status.tapeBlockCount)")
         }
-        if let rec = recordingStatusText() { parts.append(rec) }
+        if machine == .spectrum, let rec = recordingStatusText() { parts.append(rec) }
         var disks = ""
         for d in 0..<4 where status.hasDisk[d] {
             let letter = String(UnicodeScalar(UInt8(65 + d)))
@@ -412,6 +476,7 @@ final class AppModel: NSObject, NSWindowDelegate {
         let title = "ZXSim — " + parts.joined(separator: "  ")
         if window.title != title { window.title = title }
         var ov = parts
+        if machine == .nes && status.nes.hasCartridge { ov.append("mapper \(status.nes.mapper)") }
         let ms = Int(Double(status.audioLevel) / audio.sampleRate * 1000)
         ov.append(audio.started ? "audio \(ms)ms\(status.underruns > 0 ? " u\(status.underruns)" : "")" : "no audio")
         if let r = renderer { ov.append(String(format: "disp %.0fHz", r.displayFPS)) }

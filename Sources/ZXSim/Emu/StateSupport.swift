@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 import ZXMachine
+import NESMachine
 
 /// What the app needs to know about a saved state without loading it.
 struct StateSummary: Sendable, Equatable {
@@ -12,6 +13,10 @@ struct StateSummary: Sendable, Equatable {
     var drives: [Int]
     var inTRDOS: Bool
     var thumbnail: Data?
+    var machine = MachineKind.spectrum
+    /// NES only: the ROM the state belongs to.
+    var romCRC: UInt32 = 0
+    var romName = ""
 }
 
 /// Swift side of the machine's save-state API. The functions that take a machine pointer must be
@@ -107,6 +112,41 @@ enum StateCodec {
     }
 }
 
+extension StateCodec {
+    static let nesFileExtension = "nesstate"
+
+    static func fileExtension(for machine: MachineKind) -> String { machine == .nes ? nesFileExtension : fileExtension }
+    static func machine(ofFile url: URL) -> MachineKind? {
+        switch url.pathExtension.lowercased() {
+        case fileExtension: return .spectrum
+        case nesFileExtension: return .nes
+        default: return nil
+        }
+    }
+
+    /// Reads the description of a .nesstate; `error` says why it cannot be read.
+    static func nesSummary(of data: Data) -> (summary: StateSummary?, error: String?) {
+        data.withUnsafeBytes { raw -> (StateSummary?, String?) in
+            var info = NESStateInfo()
+            var err = [CChar](repeating: 0, count: 256)
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress,
+                  nes_state_read_info(base, data.count, &info, &err, err.count) != 0 else {
+                let m = NESStrings.cstr(err)
+                return (nil, m.isEmpty ? "This is not a NES saved state." : m)
+            }
+            func text(_ p: UnsafePointer<CChar>?, _ n: Int) -> String {
+                p.map { String(decoding: UnsafeRawBufferPointer(start: $0, count: n), as: UTF8.self) } ?? ""
+            }
+            var thumb: Data?
+            if info.thumb_format == UInt32(NES_THUMB_PNG), let p = info.thumb { thumb = Data(bytes: p, count: info.thumb_len) }
+            return (StateSummary(title: text(info.title, info.title_len),
+                                 created: info.created > 0 ? Date(timeIntervalSince1970: TimeInterval(info.created)) : nil,
+                                 frames: info.frames, hasTape: false, drives: [], inTRDOS: false, thumbnail: thumb,
+                                 machine: .nes, romCRC: info.rom_crc32, romName: text(info.rom_name, info.rom_name_len)), nil)
+        }
+    }
+}
+
 /// One saved state in the States folder.
 struct StateEntry: Identifiable, Sendable, Equatable {
     enum Kind: String, Sendable { case quick = "Quick save", auto = "Auto-save", saved = "Saved" }
@@ -154,18 +194,34 @@ struct StateStore: Sendable {
         return s.isEmpty ? "Spectrum" : s
     }
 
-    func quickURL(program: String?) -> URL {
-        directory.appendingPathComponent(Self.sanitize(program ?? "Spectrum") + Self.quickSuffix + "." + StateCodec.fileExtension)
+    private static func fallbackName(_ machine: MachineKind) -> String { machine == .nes ? "NES" : "Spectrum" }
+
+    func quickURL(program: String?, machine: MachineKind = .spectrum) -> URL {
+        directory.appendingPathComponent(Self.sanitize(program ?? Self.fallbackName(machine)) + Self.quickSuffix
+                                         + "." + StateCodec.fileExtension(for: machine))
     }
 
-    var autosaveURL: URL { directory.appendingPathComponent(Self.autosaveName + "." + StateCodec.fileExtension) }
+    func autosaveURL(_ machine: MachineKind) -> URL {
+        directory.appendingPathComponent(Self.autosaveName + "." + StateCodec.fileExtension(for: machine))
+    }
+    var autosaveURL: URL { autosaveURL(.spectrum) }
+
+    /// The newer of the two auto-saves: the one to offer at launch.
+    func newestAutosave() -> StateEntry? {
+        // By file time: the header only has whole seconds, and both machines may be saved at one quit.
+        func written(_ u: URL) -> Date {
+            (try? FileManager.default.attributesOfItem(atPath: u.path)[.modificationDate] as? Date) ?? .distantPast
+        }
+        return MachineKind.allCases.compactMap { entry(at: autosaveURL($0)) }.max { written($0.url) < written($1.url) }
+    }
 
     /// "Exolon 2026-12-21 19.40.05.zxstate"
-    func suggestedName(program: String?, date: Date = Date()) -> String {
+    func suggestedName(program: String?, date: Date = Date(), machine: MachineKind = .spectrum) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return Self.sanitize(program ?? "Spectrum") + " " + f.string(from: date) + "." + StateCodec.fileExtension
+        return Self.sanitize(program ?? Self.fallbackName(machine)) + " " + f.string(from: date) + "."
+            + StateCodec.fileExtension(for: machine)
     }
 
     func kind(of url: URL) -> StateEntry.Kind {
@@ -180,7 +236,9 @@ struct StateStore: Sendable {
     }
 
     func entry(at url: URL) -> StateEntry? {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), let s = StateCodec.summary(of: data) else { return nil }
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              let s = StateCodec.machine(ofFile: url) == .nes ? StateCodec.nesSummary(of: data).summary
+                                                              : StateCodec.summary(of: data) else { return nil }
         let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         return StateEntry(url: url, summary: s, date: s.created ?? mtime ?? .distantPast, kind: kind(of: url))
     }
@@ -188,24 +246,26 @@ struct StateStore: Sendable {
     /// All readable states, newest first.
     func entries() -> [StateEntry] {
         let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        return urls.filter { $0.pathExtension.lowercased() == StateCodec.fileExtension }
+        return urls.filter { StateCodec.machine(ofFile: $0) != nil }
             .compactMap { entry(at: $0) }
             .sorted { $0.date > $1.date }
     }
 
     /// Is there any quick save? Looks at file names only.
-    var hasQuickState: Bool {
+    var hasQuickState: Bool { hasQuickState(.spectrum) }
+
+    func hasQuickState(_ machine: MachineKind) -> Bool {
         let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        return urls.contains { kind(of: $0) == .quick && $0.pathExtension.lowercased() == StateCodec.fileExtension }
+        return urls.contains { kind(of: $0) == .quick && StateCodec.machine(ofFile: $0) == machine }
     }
 
     /// The state "Load State" restores: this program's quick slot, else the newest quick save of any program.
-    func quickLoadTarget(program: String?) -> StateEntry? {
+    func quickLoadTarget(program: String?, machine: MachineKind = .spectrum) -> StateEntry? {
         if let p = program {
-            let u = quickURL(program: p)
+            let u = quickURL(program: p, machine: machine)
             if FileManager.default.fileExists(atPath: u.path), let e = entry(at: u) { return e }
         }
-        return entries().first { $0.kind == .quick }
+        return entries().first { $0.kind == .quick && $0.summary.machine == machine }
     }
 
     /// Writes atomically, creating the folder if needed.

@@ -27,6 +27,7 @@ struct EmuStatus: Sendable {
     var recordedUnsaved = 0
     /// 0 idle, 1 armed by the user, 2 recording a ROM SAVE in real time
     var recording = 0
+    var nes = NESStatus()
 }
 
 enum EmuCommand: Sendable {
@@ -65,6 +66,20 @@ enum EmuCommand: Sendable {
     case exportRecorded(tzx: Bool, completion: @Sendable (Data?, String?) -> Void)
     /// Inserts a tape (no reset) and moves it to the given block.
     case insertTape(Data, name: String, block: Int, completion: @Sendable (String?) -> Void)
+    /// Creates the Spectrum when the app started without its ROM. No effect if there is one.
+    case installSpectrum(rom: Data)
+    // NES (see NESCore).
+    /// Loads a cartridge and its battery save; a failure leaves the machine as it was.
+    case nesLoad(NESCartridge, completion: @Sendable (NESLoadResult) -> Void)
+    case nesPads(UInt8, UInt8)
+    case nesSetRegion(NESRegionChoice)
+    case nesPower
+    case nesSaveState(title: String, completion: @Sendable (Data?) -> Void)
+    /// `rom`: the state's game when another one is running.
+    case nesLoadState(Data, rom: NESCartridge?, completion: @Sendable (NESLoadResult) -> Void)
+    case nesFetchBattery(completion: @Sendable (Data?) -> Void)
+    /// Writes unsaved battery RAM now; the completion gets an error message if that failed.
+    case nesFlushBattery(completion: @Sendable (String?) -> Void)
 }
 
 extension EmuCommand {
@@ -72,7 +87,10 @@ extension EmuCommand {
     /// nil: the command is for the active machine or for the Emulator itself.
     var target: MachineKind? {
         switch self {
-        case .activate, .reset, .setPaused, .setTurbo: return nil
+        case .activate, .reset, .setPaused, .setTurbo, .installSpectrum: return nil
+        case .nesLoad, .nesPads, .nesSetRegion, .nesPower, .nesSaveState, .nesLoadState, .nesFetchBattery,
+             .nesFlushBattery:
+            return .nes
         case .key, .releaseAllKeys, .kempston, .loadFile, .insertDisk, .ejectDisk, .exportDisk, .loadTRDOSROM,
              .ejectTape, .tapePlay, .tapeStop, .tapeRewind, .tapeSeek, .setFastLoad, .setAutoTape, .setAutoLoad,
              .setTapeSound, .saveState, .loadState, .exportZ80, .setFastSave, .setRecording, .clearRecorded,
@@ -94,6 +112,11 @@ extension EmuCommand {
         case .insertRecordedTape(let done): done(message)
         case .exportRecorded(_, let done): done(nil, message)
         case .insertTape(_, _, _, let done): done(message)
+        case .nesLoad(_, let done): done(NESLoadResult(error: message))
+        case .nesSaveState(_, let done): done(nil)
+        case .nesLoadState(_, _, let done): done(NESLoadResult(error: message))
+        case .nesFetchBattery(let done): done(nil)
+        case .nesFlushBattery(let done): done(nil)
         default: break
         }
     }
@@ -265,6 +288,11 @@ final class Emulator: @unchecked Sendable {
                 ctx.active = core
                 ctx.discontinuity(core)
             }
+        case .installSpectrum(let rom):
+            if st.cores[.spectrum] == nil, let core = SpectrumCore(rom: rom, sampleRate: sampleRate) {
+                st.cores[.spectrum] = core
+                if ctx.active == nil { ctx.active = core }
+            }
         default:
             if let kind = c.target {
                 if let core = st.cores[kind] { core.handle(c, ctx) } else { c.fail("That machine is not available.") }
@@ -280,6 +308,7 @@ final class Emulator: @unchecked Sendable {
         let now = CACurrentMediaTime()
         if !force && now - st.lastStatus < 0.1 { return }
         st.lastStatus = now
+        for core in st.cores.values { core.tick(now: now) }
         var s = EmuStatus()
         s.fps = st.fps; s.paused = st.paused; s.turbo = st.turbo; s.audioPaced = st.audioPaced
         for core in st.cores.values where core !== ctx.active { core.fillUnsavedStatus(&s) }

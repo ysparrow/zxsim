@@ -113,7 +113,9 @@ final class SpectrumCore: MachineCore {
             if ok != 0, let t = zx_machine_tape(m) { zx_tape_seek_block(t, Int32(block)) }
             tapeGen += 1
             done(ok != 0 ? nil : (Self.cstr(err).isEmpty ? "Could not insert \(name)" : Self.cstr(err)))
-        case .setPaused, .setTurbo, .activate: break      // handled by the Emulator
+        case .setPaused, .setTurbo, .activate, .installSpectrum: break      // handled by the Emulator
+        case .nesLoad, .nesPads, .nesSetRegion, .nesPower, .nesSaveState, .nesLoadState, .nesFetchBattery,
+             .nesFlushBattery: break      // the NES's
         }
     }
 

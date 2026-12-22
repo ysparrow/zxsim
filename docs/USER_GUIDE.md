@@ -10,6 +10,7 @@
 - [Saving and resuming a game](#saving-and-resuming-a-game)
 - [Snapshots](#snapshots)
 - [Joystick and gamepads](#joystick-and-gamepads)
+- [NES / Famicom](#nes--famicom)
 - [Display and CRT emulation](#display-and-crt-emulation)
 - [Speed, pause and sound](#speed-pause-and-sound)
 - [Menu reference](#menu-reference)
@@ -182,6 +183,48 @@ Things to know:
 - **Arrows = Cursor joystick:** keys 5/6/7/8 without CAPS, and Left Option is `0` (fire), for Protek/AGF games.
 
 Game controllers (MFi, Xbox, PlayStation) are mapped to the Kempston joystick: D-pad or left stick to move, A or X to fire. The Kempston interface is always present on port 0x1F.
+
+## NES / Famicom
+
+The Mac app also runs NES and Famicom games. (The Windows and Linux version does not.)
+
+**Machine → ZX Spectrum 48K** and **Machine → NES / Famicom** choose the machine. The other one stays in memory, paused, with everything in it. Opening a file switches to the machine it belongs to. Without `48.rom`, the app can run the NES alone: it starts directly with a NES file, and otherwise offers **NES Only**. It asks for the ROM when you first choose the Spectrum.
+
+While the NES is active, the tape, disk, Spectrum keyboard, joystick, TR-DOS and `.z80` items are greyed out.
+
+Current limits: there is no NES sound yet; only cartridges with mappers 0 to 3 load (the error names the mapper); NES save states are not implemented yet, so saving one reports an error. The CRT presets show the NES picture as an RGB signal, without composite artefacts.
+
+### Files
+| Type | What happens |
+|---|---|
+| `.nes` | iNES or NES 2.0 image. The cartridge is inserted and the console switched on. |
+| `.zip` | If it holds a `.nes` file, that is loaded; otherwise it is treated as a Spectrum archive. |
+| `.nesstate` | A NES state saved by ZXSim. |
+
+A file that cannot be loaded leaves the running game as it was.
+
+### Keys and controllers
+| Key (player 1) | Button |
+|---|---|
+| Arrow keys | D-pad |
+| X | A |
+| Z | B |
+| Return | Start |
+| Right Shift | Select |
+| Tab (hold) | warp speed |
+
+Keys are taken by their position on the keyboard. The first game controller is player 1 too (together with the keyboard), the second is player 2. The bottom and top face buttons are A, the left and right ones B; Menu is Start and Options is Select. **Machine → Swap Controllers** exchanges the two controllers, so that with one controller the keyboard is player 1 and the controller player 2. Opposite directions pressed together are ignored, as a real D-pad cannot do that.
+
+**Machine → Reset** (⌘R) is the console's reset button. **Machine → Power Cycle** switches it off and on.
+
+### Region
+**Machine → NES Region** chooses NTSC, PAL or Dendy timing. **Auto** takes the region from the file: the NES 2.0 header, a tag in the name such as `(Europe)` or `(E)`, or the iNES TV bit, else NTSC. Your choice is remembered per game. Changing it restarts the game. The window follows the region's pixel shape (PAL pixels are wider).
+
+### Saved games (battery saves)
+Cartridges with a battery keep their save memory in `~/Library/Application Support/ZXSim/NES Saves/`, one file per game: `<name>-<checksum>.sav`. It is loaded with the game and written a few seconds after the game changes it, and also when you open another game, power cycle or quit. A file of the wrong size is renamed to `….sav.wrong-size.bak` and ZXSim tells you; it is never overwritten. Before a saved state replaces the save memory, the previous file is kept as `….sav.bak`.
+
+### Saved states
+**Save State**, **Load State**, **Save State As…**, **States…** and auto-save work as for the Spectrum, with `.nesstate` files and separate quick slots for each game and machine. A NES state does not contain the game: ZXSim remembers where each game was opened from (`rom-index.json` next to the saves) and asks you to locate the ROM if it has moved. When both machines were auto-saved on quit, only the newer state is offered.
 
 ## Display and CRT emulation
 

@@ -52,6 +52,8 @@ For the CRT shader, run the app with test hooks:
 | `ZXSIM_ALLOW_NO_ROM=1` | run with a blank ROM |
 | `ZXSIM_NO_AUDIO=1` | no audio device; paced by the wall clock |
 | `ZXSIM_DEBUG=1` | print fps, audio level and frame timing every second |
+| `ZXSIM_NES_SAVES_DIR=/path` | use another folder for NES battery saves and the ROM index |
+| `ZXSIM_NO_PERSIST=1` | do not store preferences or recent documents (implied by `ZXSIM_SNAPSHOT`) |
 | `ZXSIM_STATES_DIR=/path` | use another States folder (instead of `~/Library/Application Support/ZXSim/States`) |
 | `ZXSIM_QUICKSAVE_AFTER=s` / `ZXSIM_QUICKLOAD_AFTER=s` | do File → Save State / Load State after s seconds |
 | `ZXSIM_STATES_SNAPSHOT=/path.png` `ZXSIM_STATES_SNAPSHOT_AFTER=s` | open the States window and save its picture |

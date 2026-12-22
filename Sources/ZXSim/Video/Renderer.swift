@@ -246,7 +246,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         let hRadius: Float = hScale == 1 ? 2 : min(max((3 * widest).rounded(.up), 2), 6)
         let mask = Float(palette().colours.count - 1)
         return [
-            s.palEnabled ? 1 : 0, sigma(s.chromaBandwidthMHz), sigma(s.lumaBandwidthMHz), s.delayLine,
+            // The Spectrum's PAL model; NES colours are taken as an RGB signal.
+            s.palEnabled && format.kind == .spectrum ? 1 : 0, sigma(s.chromaBandwidthMHz), sigma(s.lumaBandwidthMHz), s.delayLine,
             firstFrame ? 0 : s.phosphorDecay, s.crtGamma, s.saturation, s.brightness,
             s.scanlines, s.beamMin, s.beamMax, s.hSpot,
             Float(s.maskType.rawValue), s.maskStrength, s.maskScale, glare ? s.bloom : 0,

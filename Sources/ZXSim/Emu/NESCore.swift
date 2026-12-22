@@ -270,6 +270,11 @@ final class NESCore: MachineCore {
         }
         let before = batteryData()
         if let e = Self.restore(machine, data) { return NESLoadResult(error: e, warning: warning) }
+        // The state brings its region along; keep the reported choice in step with it.
+        if let cart {
+            let detected = NESRegionChoice(cart.region), now = NESRegionChoice(region)
+            if (choice == .auto ? detected : choice) != now { choice = now == detected ? .auto : now }
+        }
         let after = batteryData()
         if let url = saveURL, before != after {
             do { try store.backUp(url) } catch {

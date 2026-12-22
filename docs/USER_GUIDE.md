@@ -192,7 +192,7 @@ The Mac app also runs NES and Famicom games. (The Windows and Linux version does
 
 While the NES is active, the tape, disk, Spectrum keyboard, joystick, TR-DOS and `.z80` items are greyed out.
 
-Current limits: there is no NES sound yet; only cartridges with mappers 0 to 3 load (the error names the mapper); NES save states are not implemented yet, so saving one reports an error. The picture is described under [NES picture](#nes-picture).
+The picture is described under [NES picture](#nes-picture). For what is not emulated exactly, see [Known gaps](TESTING.md#known-gaps).
 
 ### Files
 | Type | What happens |

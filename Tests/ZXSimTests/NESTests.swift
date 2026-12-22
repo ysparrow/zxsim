@@ -216,13 +216,12 @@ final class NESCoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: b.save("Game", rom)).first, 0x42)
     }
 
-    /// Active once the core implements save states.
     func testStateRoundTripKeepsABackupOfTheSave() throws {
         let b = try Bench(try tempDir(self)); defer { b.core.close() }
         let rom = nesImage(writesSave, battery: true)
         XCTAssertNil(b.load(rom).error)
         let before = try XCTUnwrap(NESCartridge.info(data: rom, name: "Game.nes").info).crc32
-        guard let fresh = b.core.saveState(title: "Game", date: Date()) else { throw XCTSkip("NES save states are not implemented yet") }
+        let fresh = try XCTUnwrap(b.core.saveState(title: "Game", date: Date()))
         let summary = try XCTUnwrap(StateCodec.nesSummary(of: fresh).summary)
         XCTAssertEqual(summary.romCRC, before)
         XCTAssertEqual(summary.title, "Game")
@@ -239,6 +238,20 @@ final class NESCoreTests: XCTestCase {
         b.core.handle(.nesLoadState(fresh, rom: NESCartridge(data: rom, name: "Game.nes")) { answer.value = $0 }, b.ctx)
         XCTAssertNil(answer.value?.error)
         XCTAssertEqual(b.status.gameName, "Game")
+    }
+
+    func testAStateBringsItsRegionAlong() throws {
+        let b = try Bench(try tempDir(self)); defer { b.core.close() }
+        XCTAssertNil(b.load(nesImage()).error)
+        b.core.handle(.nesSetRegion(.pal), b.ctx)
+        b.frames(2)
+        let state = try XCTUnwrap(b.core.saveState(title: "Game", date: Date()))
+        b.core.handle(.nesSetRegion(.auto), b.ctx)
+        let answer = Answer<NESLoadResult>()
+        b.core.handle(.nesLoadState(state, rom: nil) { answer.value = $0 }, b.ctx)
+        XCTAssertNil(answer.value?.error)
+        XCTAssertEqual(b.status.region, .pal)
+        XCTAssertEqual(b.status.regionChoice, .pal)
     }
 
     func testAStateThatCannotLoadKeepsTheRunningGame() throws {
@@ -357,14 +370,11 @@ final class NESRoutingTests: XCTestCase {
         XCTAssertNil(store.newestAutosave())
     }
 
-    /// Active once the core implements save states.
     func testStateStoreListsBothKindsAndOffersTheNewestAutosave() throws {
         let dir = try tempDir(self)
         let b = try Bench(dir); defer { b.core.close() }
         XCTAssertNil(b.load(nesImage(), "N.nes").error)
-        guard let nes = b.core.saveState(title: "N", date: Date(timeIntervalSince1970: 1_700_000_000)) else {
-            throw XCTSkip("NES save states are not implemented yet")
-        }
+        let nes = try XCTUnwrap(b.core.saveState(title: "N", date: Date(timeIntervalSince1970: 1_700_000_000)))
         let store = StateStore(directory: dir.appendingPathComponent("states"))
         let zx = [UInt8](repeating: 0, count: 16384).withUnsafeBufferPointer { zx_machine_create($0.baseAddress)! }
         defer { zx_machine_free(zx) }

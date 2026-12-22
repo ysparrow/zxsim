@@ -6,6 +6,7 @@
 #include "nesdebug.h"
 #include "nesmachine.h"
 #include "m6502.h"
+#include "testroms.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -38,13 +39,13 @@ static const char* const USAGE =
     "  --hash F|end          print a hash of the framebuffer\n"
     "  --trace N             print the first N instructions\n"
     "  --test                blargg test protocol at $6000; exit code 0 on pass\n"
-    "  --load-state FILE / --save-state FILE   load after loading / save at the end\n"
+    "  --load-state FILE     restore a .nesstate after loading (it sets the region)\n"
+    "  --save-state [F:]FILE save a .nesstate after frame F, or at the end\n"
     "  --sav FILE            battery RAM: read if the file exists, written at the end\n"
-    "  --speed               print the emulation speed\n";
+    "  --speed               print the emulation speed\n"
+    "  --make-test-rom mapperN FILE  write a built-in test image for mapper N and exit\n";
 
 struct PadEvent { int port, frame, hold; uint8_t buttons; };
-
-
 
 static FILE* openFile(const std::string& path, const char* mode) {
 #ifdef _WIN32
@@ -166,12 +167,45 @@ static const char* regionName(NESRegion r) {
   return r == NES_REGION_PAL ? "PAL" : r == NES_REGION_DENDY ? "Dendy" : r == NES_REGION_NTSC ? "NTSC" : "auto";
 }
 
+static bool saveStateFile(NESMachine* m, const std::string& path) {
+  std::vector<uint8_t> png = pngData(m);
+  NESStateMeta meta{};
+  meta.created = (uint64_t)std::time(nullptr);
+  meta.thumb = png.data();
+  meta.thumb_len = png.size();
+  meta.thumb_format = NES_THUMB_PNG;
+  const size_t need = nes_machine_save_state(m, &meta, nullptr, 0);
+  std::vector<uint8_t> d(need);
+  if (!need || nes_machine_save_state(m, &meta, d.data(), d.size()) != need ||
+      !writeFile(path, d.data(), d.size())) {
+    std::fprintf(stderr, "cannot save the state to %s\n", path.c_str());
+    return false;
+  }
+  return true;
+}
+
+static int makeTestRom(const std::string& kind, const std::string& path) {
+  for (int mapper : nestestrom::MAPPERS) {
+    if (kind != "mapper" + std::to_string(mapper)) continue;
+    const std::vector<uint8_t> d = nestestrom::build(mapper);
+    if (writeFile(path, d.data(), d.size())) return 0;
+    std::fprintf(stderr, "cannot write %s\n", path.c_str());
+    return 1;
+  }
+  std::fprintf(stderr, "unknown test ROM kind %s\n", kind.c_str());
+  return 2;
+}
+
 static int run(std::vector<std::string>& args) {
-  std::string file, wav, loadState, saveState, sav;
+  if (!args.empty() && args[0] == "--make-test-rom") {
+    if (args.size() != 3) { std::fprintf(stderr, "%s", USAGE); return 2; }
+    return makeTestRom(args[1], args[2]);
+  }
+  std::string file, wav, loadState, sav;
   NESRegion region = NES_REGION_AUTO;
   int frames = -1, resetAt = -1, trace = 0;
   bool info = false, test = false, speed = false;
-  std::vector<std::pair<int, std::string>> shots;
+  std::vector<std::pair<int, std::string>> shots, saves;   // saves: frame 0 = at the end
   std::pair<int, std::string> every{0, ""};
   std::vector<PadEvent> pads;
   std::vector<std::pair<unsigned, int>> peeks;
@@ -225,7 +259,15 @@ static int run(std::vector<std::string>& args) {
     else if (a == "--test") test = true;
     else if (a == "--speed") speed = true;
     else if (a == "--load-state") loadState = next();
-    else if (a == "--save-state") saveState = next();
+    else if (a == "--save-state") {
+      const std::string v = next();
+      auto p = split(v);
+      // "F:FILE", or a file name alone ("C:\x" is one too).
+      if (!p.second.empty() && !p.first.empty() && p.first.find_first_not_of("0123456789") == std::string::npos)
+        saves.push_back({std::atoi(p.first.c_str()), p.second});
+      else
+        saves.push_back({0, v});
+    }
     else if (a == "--sav") sav = next();
     else if (a == "--help" || a == "-h") { std::fputs(USAGE, stdout); return 0; }
     else if (!a.empty() && a[0] == '-') return bad(("unknown option " + a).c_str());
@@ -235,6 +277,7 @@ static int run(std::vector<std::string>& args) {
   if (frames < 0) {
     frames = test ? 3600 : 60;
     for (const auto& s : shots) if (s.first > frames) frames = s.first;
+    for (const auto& s : saves) if (s.first > frames) frames = s.first;
   }
 
   std::vector<uint8_t> rom;
@@ -259,8 +302,10 @@ static int run(std::vector<std::string>& args) {
   }
   if (!sav.empty()) {
     std::vector<uint8_t> d;
-    if (readFile(sav, d) && !nes_machine_battery_write(m, d.data(), d.size()))
-      std::fprintf(stderr, "%s: wrong size for this cartridge, ignored\n", sav.c_str());
+    if (readFile(sav, d) && !nes_machine_battery_write(m, d.data(), d.size())) {
+      std::fprintf(stderr, "%s: wrong size for this cartridge, ignored and left as it is\n", sav.c_str());
+      sav.clear();
+    }
   }
   if (!loadState.empty()) {
     std::vector<uint8_t> d;
@@ -306,6 +351,7 @@ static int run(std::vector<std::string>& args) {
     if (every.first > 0 && f % every.first == 0) shot(m, every.second + "-" + std::to_string(f) + ".png");
     for (int t : texts) if (t == f) std::fputs(screenText(m).c_str(), stdout);
     for (int h : hashes) if (h == f) std::printf("hash %d: %016llX\n", f, (unsigned long long)fbHash(m));
+    for (const auto& s : saves) if (s.first == f && !saveStateFile(m, s.second)) return 1;
 
     if (test && nes_machine_peek(m, 0x6001) == 0xDE && nes_machine_peek(m, 0x6002) == 0xB0 &&
         nes_machine_peek(m, 0x6003) == 0x61) {
@@ -336,21 +382,7 @@ static int run(std::vector<std::string>& args) {
     nes_machine_battery_read(m, d.data(), d.size());
     if (!writeFile(sav, d.data(), d.size())) std::fprintf(stderr, "cannot write %s\n", sav.c_str());
   }
-  if (!saveState.empty()) {
-    std::vector<uint8_t> png = pngData(m);
-    NESStateMeta meta{};
-    meta.created = (uint64_t)std::time(nullptr);
-    meta.thumb = png.data();
-    meta.thumb_len = png.size();
-    meta.thumb_format = NES_THUMB_PNG;
-    const size_t need = nes_machine_save_state(m, &meta, nullptr, 0);
-    std::vector<uint8_t> d(need);
-    if (!need || nes_machine_save_state(m, &meta, d.data(), d.size()) != need ||
-        !writeFile(saveState, d.data(), d.size())) {
-      std::fprintf(stderr, "cannot save the state\n");
-      return 1;
-    }
-  }
+  for (const auto& sv : saves) if (sv.first == 0 && !saveStateFile(m, sv.second)) return 1;
   if (test) {
     std::string text;
     for (unsigned a = 0x6004; a < 0x8000; a++) {

@@ -208,19 +208,19 @@ std::vector<RomCase> cases() {
     c.path = path; c.judge = Judge::Sound; c.frames = 120; c.hash = hash;
     v.push_back(c);
   };
-  sound("dmc_tests/buffer_retained.nes", 0x60BB8AF3858262BCull);
-  sound("dmc_tests/latency.nes", 0xF4C2022587F6FDF6ull);
-  sound("dmc_tests/status.nes", 0xF8512CED73B6F298ull);
-  sound("dmc_tests/status_irq.nes", 0x0B6650D0F303B088ull);
+  sound("dmc_tests/buffer_retained.nes", 0x9F85A88F7EC3B573ull);
+  sound("dmc_tests/latency.nes", 0x4BB0A381154CFBD6ull);
+  sound("dmc_tests/status.nes", 0x5230323A721BE3DDull);
+  sound("dmc_tests/status_irq.nes", 0x651109C078A1017Cull);
   auto mixer = [&](const char* path, int frames, int quiet) {
     RomCase c;
     c.path = path; c.judge = Judge::Mixer; c.frames = frames; c.quiet = quiet;
     v.push_back(c);
   };
-  mixer("apu_mixer/square.nes", 1080, 150);
-  mixer("apu_mixer/triangle.nes", 780, 150);
-  mixer("apu_mixer/dmc.nes", 780, 150);
-  mixer("apu_mixer/noise.nes", 1260, 700);                 // noise fades in and out by design
+  mixer("apu_mixer/square.nes", 1080, 300);
+  mixer("apu_mixer/triangle.nes", 780, 300);
+  mixer("apu_mixer/dmc.nes", 780, 300);
+  mixer("apu_mixer/noise.nes", 1260, 1400);                // noise fades in and out by design
 
   mapperCases(v);
   return v;
@@ -275,7 +275,7 @@ Result judgeMixer(const std::vector<float>& audio, int quiet) {
   }
   std::vector<std::pair<size_t, size_t>> beeps;            // [first, last] windows
   for (size_t i = 1; i < rms.size(); i++) {
-    if (rms[i] < 1500) continue;
+    if (rms[i] < 3000) continue;
     if (!beeps.empty() && i <= beeps.back().second + 2) beeps.back().second = i;
     else beeps.push_back({i, i});
   }

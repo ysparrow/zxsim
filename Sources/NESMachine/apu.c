@@ -10,8 +10,9 @@
  * Output: the DAC level is a piecewise-constant function of time with steps at
  * exact CPU cycles. Each step adds a windowed-sinc impulse to a ring of deltas
  * whose running sum is the signal, followed by the console's filters (high-pass
- * 90 Hz and 440 Hz, low-pass 14 kHz). The synthesis is integer arithmetic;
- * floating point only builds the tables.
+ * 90 Hz and 440 Hz, low-pass 14 kHz), and then a fixed gain of 2 with a hard
+ * limit at +-1. The synthesis is integer arithmetic; floating point only builds
+ * the tables and scales the finished sample.
  */
 #include <math.h>
 #include "nes_internal.h"
@@ -139,7 +140,9 @@ static void emit_sample(NESApu *a)
     a->hp1_out = y1;
     a->lp_out += a->lp_b * (a->hp2_out - a->lp_out) / one;
 
-    float v = (float)a->lp_out / 16777216.0f;
+    /* Twice the DAC level: at unity, games would be very quiet (typically a
+     * peak of 0.2). The rare peaks beyond full scale are clipped. */
+    float v = (float)a->lp_out / 8388608.0f;
     if (v > 1.0f) v = 1.0f;
     if (v < -1.0f) v = -1.0f;
     if (a->pending == NES_APU_MAX_PENDING) {                            /* drop the oldest */

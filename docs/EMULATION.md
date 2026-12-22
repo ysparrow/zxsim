@@ -187,3 +187,59 @@ chunk*  { char id[4]; u8 encoding; u8 pad[3]; u32 stored_len; u32 raw_len; u8 da
 | `CRC ` | raw | checksum, see above |
 
 Loading builds the new tape from its blob and parses every chunk before anything is changed, then restores the disk interface (atomic by itself) and the rest. A file that fails to load leaves the machine as it was.
+
+# NES / Famicom
+
+`Sources/M6502` (the 2A03 CPU) and `Sources/NESMachine` (everything else). The public interface is `include/nesmachine.h`.
+
+## Timing and regions
+
+Time is counted in master clocks. A CPU cycle and a PPU dot are a fixed number of them:
+
+| Region | Master clocks per CPU cycle / PPU dot | Lines per frame | Vblank flag (line) | CPU clock |
+|---|---|---|---|---|
+| NTSC | 12 / 4 | 262 | 241 | 1.789773 MHz |
+| PAL | 16 / 5 | 312 | 241 | 1.662607 MHz |
+| Dendy | 15 / 5 | 312 | 291 | 1.773448 MHz |
+
+Every CPU cycle is one bus access. A read happens one master clock before the middle of the cycle and a write one after; the PPU is run up to that point, the access is made, and the PPU is run to the end of the cycle. So a write to a scroll, palette or emphasis register lands where the beam is. NTSC skips one dot every other frame while rendering is on. A frame ends after the last visible line.
+
+The region comes from an NES 2.0 header, else from the file name (`(E)`, `(Europe)`, `(PAL)`, ...), else from the iNES TV bit, else NTSC. It can be forced, which power-cycles the machine.
+
+## PPU
+
+The PPU is emulated dot by dot: background fetches and shift registers, sprite evaluation (with the overflow bug), the sprite fetches, sprite 0 hit, the `$2007` read buffer, `$2002` races, delayed `$2006` and `$2001`, and the decay of the open-bus latch. The framebuffer is 256×240 colour numbers with the emphasis bits; `nes_palette_rgb` and `nes_signal_sample` turn them into colours from the composite signal.
+
+## APU and DMA
+
+Both pulses, triangle, noise, DMC and the frame counter. Most cycles only advance the resampler; the channels run at the next cycle where something can change, and channels that cannot be heard are caught up then.
+
+The mixer is the documented non-linear one. The output is band-limited (windowed-sinc steps at exact cycles), filtered (high-pass 90 Hz and 440 Hz, low-pass 14 kHz), then multiplied by 2 and clipped at full scale. Games peak well below that; only unusual loud peaks clip. Synthesis is integer arithmetic; floating point only builds tables, so every compiler produces the same samples.
+
+OAM DMA and DMC DMA halt the CPU on a read cycle and use alternate get and put cycles, including the extra reads and register conflicts of the 2A03.
+
+## Cartridges
+
+iNES and NES 2.0 images, also inside a ZIP. Mappers: 0 (NROM), 1 (MMC1), 2 (UxROM), 3 (CNROM), 4 (MMC3, and MMC6 with NES 2.0 submapper 1), 5 (MMC5, without its sound), 7 (AxROM), 9 and 10 (MMC2, MMC4), 11 (Color Dreams), 66 (GxROM), 69 (FME-7, without the 5B sound), 71 (Camerica), 206 (DxROM). Battery RAM is exposed to the front end, which stores it in a `.sav` file.
+
+## Save states (.nesstate)
+
+A state restores the machine exactly: what runs after a load is identical to what the saved machine would have run, sound included. It names its game (CRC-32 of PRG and CHR ROM) but does not contain it. Controller buttons are not saved.
+
+All numbers are little endian. The file is `NSST`, u16 version (1), u16 0, then chunks of `char id[4]`, u32 length, bytes. The last chunk, `CRC `, holds the CRC-32 of everything before it. Unknown chunks are skipped; a change to a known chunk needs a new version number.
+
+| Chunk | Contents |
+|---|---|
+| `META` | date, frame count, ROM CRC, region and region choice, ROM name, title |
+| `THMB` | optional thumbnail (u32 format, image bytes) |
+| `CPU ` | registers, interrupt latches, cycle count |
+| `PPU ` | all PPU state, including the sprite line buffer |
+| `APU ` | channels, frame counter, DMC, timers |
+| `SYNT` | output rate, resampler and filter state |
+| `DMA ` | DMA and controller read timing |
+| `MACH` | master clocks, frame count, 2K RAM, open bus, controller shift registers |
+| `CART` | nametable RAM, CHR RAM, PRG RAM, battery dirty flag |
+| `MAPR` | mapper number, submapper, the mapper's registers |
+| `FB  ` | the framebuffer |
+
+Bank maps and filter coefficients are not stored; they are rebuilt. If the state was made at another output rate, the sound starts afresh and nothing else differs. A load works on a copy of the machine and takes it over only when the whole file has been read and checked, so a damaged, newer or wrong-game file changes nothing.

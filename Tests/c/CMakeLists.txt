@@ -45,7 +45,7 @@ foreach(data nestest vectors)
 endforeach()
 
 zx_add_test_suite(nesmachine_tests LIB zx::nesmachine
-  SOURCES nes/nesmachine_tests.cpp nes/nesmachine_mapper_tests.cpp nes/nesmachine_rom_tests.cpp nes/nes_apu_tests.cpp
+  SOURCES nes/nesmachine_tests.cpp nes/nesmachine_mapper_tests.cpp nes/nesmachine_rom_tests.cpp nes/nes_apu_tests.cpp nes/nes_state_tests.cpp
   ARGS --test-suite-exclude=testroms)
 find_package(Threads REQUIRED)
 target_link_libraries(nesmachine_tests PRIVATE Threads::Threads)

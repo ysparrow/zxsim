@@ -90,9 +90,37 @@ Opt-in and optional tests (set the variable in the environment, for example `$en
 
 Run one executable directly for details: `out\build\windows-msvc\Tests\c\Release\zxmachine_tests.exe -tc="*boot*"` (doctest options such as `-ltc` list the cases). Tests run with the repository root as the working directory. `-DZX_BUILD_TESTS=OFF` skips them.
 
+## NES tests
+
+CTest only (`m6502_tests`, `nesmachine_tests`), plus `ZXSimTests` for the app.
+
+| Test | Covers |
+|---|---|
+| `m6502_tests` | unit tests of the CPU core |
+| `m6502_nestest_tests`, `m6502_vector_tests` | nestest; the SingleStepTests vectors (downloaded) |
+| `nesmachine_tests` | PPU, APU, DMA, cartridges and mappers with ROMs built in code; save states: exactness for every mapper and region, the format, damaged files |
+| `nesmachine_testroms_tests` | the downloaded test ROMs and AccuracyCoin, with a named list of expected failures; save state exactness over all of them |
+
+`scripts/fetch-nes-tests.sh` downloads the test material into `testdata/nes/` (not in git; the CPU vectors are a 1.3 GB download). Without it, the tests that need it show as skipped. CI does not download it.
+
+The save state tests in `nesmachine_tests` take a few minutes. To check for memory errors, build them with `-fsanitize=address,undefined`.
+
+### Known gaps
+
+- AccuracyCoin passes 128 of 145 tests. Failing: the unstable stores under DMA (page 10: SHA, SHS, SHY, SHX) and finer PPU behaviour (pages 19-22: `$2002` flag timing, OAM corruption and misaligned OAM, `$2004` and `$2007` stress tests, stale shift registers).
+- `double_2007_read`: two `$2007` reads on consecutive cycles both advance the address.
+- MMC3 revision A is used only when an NES 2.0 header says submapper 4; iNES images get revision B.
+- StarTropics and StarTropics 2 need the MMC6, which an iNES header cannot name; they run as MMC3 and their saves do not work. Use an NES 2.0 header with submapper 1.
+
 ## Golden check
 
 `scripts/golden.ps1` (Windows) and `scripts/golden.sh` (Linux, macOS) run `zxrun` over the scenarios in `scripts/golden-scenarios.txt` and compare SHA-256 hashes of every output with `Tests/golden/golden.sha256`: screenshots (by decoded pixels), `.z80` exports, WAV audio, saved tapes, screen text and state round trips. Since the hashes were produced on one platform and compared on others, a match proves that MSVC, GCC and clang give the same emulation. Details and the regeneration procedure are in [Tests/golden/README.md](../Tests/golden/README.md).
+
+The NES has its own scenarios (`scripts/golden-nes-scenarios.txt`, `Tests/golden/golden-nes.sha256`), run through `nesrun` with `--nes` (PowerShell: `-Nes`). They need no downloads: `nesrun` builds the test cartridges itself.
+
+```sh
+scripts/golden.sh --nes .build/release/nesrun
+```
 
 ```powershell
 scripts\golden.ps1 -ZxRun out\build\windows-msvc\tools\zxrun-cli\Release\zxrun.exe

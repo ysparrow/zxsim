@@ -475,16 +475,6 @@ TEST_CASE("a jammed CPU and an empty machine still make frames and audio") {
   }
 }
 
-TEST_CASE("save states are not implemented yet") {
-  Rom r;
-  r.jmpSelf();
-  Machine m = load(r.image());
-  char err[100] = "";
-  CHECK(nes_machine_save_state(m.get(), nullptr, nullptr, 0) == 0);
-  CHECK(nes_machine_load_state(m.get(), nullptr, 0, err, sizeof err) == 0);
-  CHECK(std::string(err).find("not implemented") != std::string::npos);
-}
-
 TEST_CASE("signal levels and palette") {
   NESSignalLevels lv;
   nes_signal_levels(&lv);

@@ -26,8 +26,10 @@ nesrun [options] FILE(.nes|.zip)
 | `--hash F\|end` | hash of the framebuffer |
 | `--trace N` | first N instructions with registers, beam position and cycle |
 | `--test` | blargg protocol at `$6000`, handling its reset request. Exit 0 passed, 1 failed, 3 no result |
-| `--load-state FILE`, `--save-state FILE` | save states (not implemented yet) |
-| `--sav FILE` | battery RAM: read if present, written at the end |
+| `--load-state FILE` | restore a `.nesstate` after loading the cartridge; the state sets the region |
+| `--save-state [F:]FILE` | save a state after frame F, or at the end |
+| `--sav FILE` | battery RAM: read if present, written at the end. A file of the wrong size is left as it is |
 | `--speed` | frames per second |
+| `--make-test-rom mapperN FILE` | write a built-in test image for mapper N (0-5, 7, 9-11, 66, 69, 71, 206) and exit. Used by the [golden check](TESTING.md#golden-check) |
 
 Nothing is written unless an option asks for it.

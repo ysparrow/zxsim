@@ -41,8 +41,13 @@ if(MSVC)
 endif()
 
 # Shaders and skins are loaded at run time from <exe dir>/shaders and <exe dir>/skins (editable without
-# rebuilding). The skins are the Mac app's.
+# rebuilding). The skins are the Mac app's. A change to any of these files links ZXSim again, so that they
+# are copied; the old skins are removed first, as one may have been deleted.
+file(GLOB ZX_APP_DATA CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl" "${PROJECT_SOURCE_DIR}/Sources/ZXSim/Resources/Skins/*")
+set_property(TARGET ZXSim APPEND PROPERTY LINK_DEPENDS ${ZX_APP_DATA})
 add_custom_command(TARGET ZXSim POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:ZXSim>/skins"
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_CURRENT_SOURCE_DIR}/shaders" "$<TARGET_FILE_DIR:ZXSim>/shaders"
   COMMAND ${CMAKE_COMMAND} -E copy_directory

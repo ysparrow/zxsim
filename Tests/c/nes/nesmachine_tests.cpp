@@ -163,8 +163,9 @@ TEST_CASE("corrupt and hostile files") {
   d[4] = 0;
   CHECK(!loadError(d).empty());                 // no PRG
   d = good;
-  d[6] = 0x40;
-  CHECK(loadError(d) == "Unsupported mapper 4");
+  d[6] = 0x30;
+  d[7] = 0x60;
+  CHECK(loadError(d) == "Unsupported mapper 99");
   d = good;
   d[7] = 0x08; d[9] = 0x0F; d[4] = 0xFF;        // 2^63 * 7 bytes
   CHECK(!loadError(d).empty());

@@ -15,6 +15,7 @@ namespace {
 enum class Judge {
   Blargg,       // status and text at $6000
   Screen,       // "PASSED" / "Passed" (or "$01") in the nametable
+  Mapperel,     // Holy Mapperel's report: detailed result 0000, memories OK
   Hash          // framebuffer after `frames` frames, checked by eye once
 };
 
@@ -25,9 +26,75 @@ struct RomCase {
   const char* expected_fail = nullptr;     // why it cannot pass yet
   uint64_t hash = 0;
   int press_start_at = 0;
+  uint8_t buttons = NES_PAD_START;         // what press_start_at presses
+  int submapper = -1;                      // >= 0: rewrite the header as NES 2.0
+  const char* must_show = nullptr;         // Mapperel: a further line of the report
 };
 
 const char* const APU = "needs the APU (frame counter, DMC, IRQs): the APU is still a stub";
+
+void mapperCases(std::vector<RomCase>& v) {
+  static std::deque<std::string> keep;
+  auto add = [&](const std::string& path, Judge j = Judge::Blargg, int frames = 2000) -> RomCase& {
+    keep.push_back(path);
+    RomCase c;
+    c.path = keep.back().c_str();
+    c.judge = j;
+    c.frames = frames;
+    v.push_back(c);
+    return v.back();
+  };
+  // MMC3. The two revisions exclude each other: the header's submapper picks.
+  const char* const REV_A = "tests the other MMC3 revision (A, NES 2.0 submapper 4); an iNES header gets B";
+  for (const char* n : {"1-clocking", "2-details", "3-A12_clocking", "4-scanline_timing", "5-MMC3"}) {
+    add("mmc3_test/" + std::string(n) + ".nes");
+    add("mmc3_test_2/rom_singles/" + std::string(n) + ".nes");
+  }
+  // Despite its name mmc3_test's "6-MMC6" tests revision A; mmc3_test_2 renamed it.
+  for (const char* path : {"mmc3_test/6-MMC6.nes", "mmc3_test_2/rom_singles/6-MMC3_alt.nes"}) {
+    add(path).expected_fail = REV_A;
+    add(path).submapper = 4;
+  }
+  for (const char* n : {"1.Clocking", "2.Details", "3.A12_clocking", "4.Scanline_timing", "6.MMC3_rev_B"})
+    add("mmc3_irq_tests/" + std::string(n) + ".nes", Judge::Screen, 600);
+  add("mmc3_irq_tests/5.MMC3_rev_A.nes", Judge::Screen, 600).expected_fail = REV_A;
+  add("mmc3_irq_tests/5.MMC3_rev_A.nes", Judge::Screen, 600).submapper = 4;
+
+  // MMC5 and MMC1. These have no verdict of their own; the pictures were
+  // checked by eye: mmc5test_v2 against its source (bank digits in each mode),
+  // exram draws its bars from code run in ExRAM, mmc5test splits at the line
+  // 159 it asks the IRQ for, mmc1_a12 runs and shows its menu (not compared
+  // with hardware).
+  auto hashed = [&](const char* path, uint64_t hash, uint8_t button = 0) {
+    RomCase& c = add(path, Judge::Hash, 300);
+    c.hash = hash;
+    c.buttons = button;
+    c.press_start_at = button ? 100 : 0;
+  };
+  hashed("mmc5test_v2/mmc5test.nes", 0xA8C01989EF55135Cull);
+  hashed("mmc5test_v2/mmc5test.nes", 0xDB79641CD6B88377ull, NES_PAD_START);       // 8x8 sprites
+  hashed("mmc5test_v2/mmc5test.nes", 0x3448ABA82B769185ull, NES_PAD_SELECT);      // extended attributes
+  hashed("mmc5test_v2/mmc5test.nes", 0x334E6C48BC4B79F5ull, NES_PAD_UP);          // fill mode
+  hashed("mmc5test/mmc5test.nes", 0xF487D70CD2A6CE63ull);
+  hashed("exram/mmc5exram.nes", 0xFFA28ADE07EBA61Bull);
+  hashed("MMC1_A12/mmc1_a12.nes", 0xEF2EFCD2B30D7B44ull);
+
+  // Holy Mapperel: every board of a supported mapper.
+  auto board = [&](const char* name, const char* memory) {
+    RomCase& c = add("../holy-mapperel/testroms/" + std::string(name) + ".nes", Judge::Mapperel, 1200);
+    c.must_show = memory;
+  };
+  for (const char* n : {"M0_P32K_C8K_V", "M0_P32K_CR32K_V", "M0_P32K_CR8K_V", "M1_P128K_C128K", "M1_P128K_C32K",
+                        "M1_P128K_CR8K", "M1_P128K", "M2_P128K_CR8K_V", "M2_P128K_V", "M3_P32K_C32K_H",
+                        "M4_P128K_CR32K", "M4_P128K_CR8K", "M4_P128K", "M4_P256K_C256K", "M7_P128K_CR8K",
+                        "M7_P128K", "M9_P128K_C64K", "M11_P64K_C64K_V", "M11_P64K_CR32K_V", "M66_P64K_C16K_V"})
+    board(n, nullptr);
+  for (const char* n : {"M1_P128K_C128K_S8K", "M1_P128K_C128K_W8K", "M1_P128K_C32K_S8K", "M1_P128K_C32K_W8K",
+                        "M1_P512K_CR8K_S8K", "M1_P512K_S8K", "M10_P128K_C64K_S8K", "M10_P128K_C64K_W8K",
+                        "M69_P128K_C64K_S8K", "M69_P128K_C64K_W8K"})
+    board(n, "8K PRG RAM OK");
+  for (const char* n : {"M1_P512K_CR8K_S32K", "M1_P512K_S32K"}) board(n, "32K PRG RAM OK");
+}
 
 std::vector<RomCase> cases() {
   std::vector<RomCase> v;
@@ -102,6 +169,7 @@ std::vector<RomCase> cases() {
   fails("cpu_interrupts_v2/rom_singles/4-irq_and_dma.nes", APU, 600);
   fails("cpu_interrupts_v2/rom_singles/5-branch_delays_irq.nes", APU, 600);
   fails("cpu_interrupts_v2/cpu_interrupts.nes", APU, 600);
+  mapperCases(v);
   return v;
 }
 
@@ -120,6 +188,27 @@ std::string screen(const NESMachine* m) {
   return s;
 }
 
+// Holy Mapperel's font has the letters at tiles 1-26.
+std::string mapperelScreen(const NESMachine* m) {
+  std::string s;
+  const uint16_t base = nes_debug_nametable(m);
+  for (int i = 0; i < 32 * 30; i++) {
+    const uint8_t t = nes_debug_ppu_peek(m, (uint16_t)(base + i));
+    s += t >= 1 && t <= 26 ? (char)('A' + t - 1) : (t >= 0x20 && t < 0x7F) ? (char)t : ' ';
+    if (i % 32 == 31) s += '\n';
+  }
+  return s;
+}
+
+void setSubmapper(std::vector<uint8_t>& rom, int sub) {
+  rom[7] = (uint8_t)((rom[7] & 0xF0) | 8);
+  rom[8] = (uint8_t)(sub << 4);
+  rom[9] = 0;
+  rom[10] = 0x07;                                 // 8K of PRG RAM, as iNES assumes
+  rom[11] = rom[5] ? 0 : 0x07;
+  for (int i = 12; i < 16; i++) rom[i] = 0;
+}
+
 uint64_t fbHash(const NESMachine* m) {
   const uint16_t* fb = nes_machine_framebuffer(m);
   uint64_t h = 1469598103934665603ull;
@@ -136,6 +225,7 @@ Result runCase(const RomCase& c, const std::string& root) {
   Result r;
   std::vector<uint8_t> rom;
   if (!zxt::read_file(root + c.path, rom)) { r.detail = "file missing"; return r; }
+  if (c.submapper >= 0) setSubmapper(rom, c.submapper);
   NESMachine* m = nes_machine_create();
   char err[200] = "";
   if (!nes_machine_load_rom(m, rom.data(), rom.size(), c.path, NES_REGION_AUTO, err, sizeof err)) {
@@ -146,7 +236,7 @@ Result runCase(const RomCase& c, const std::string& root) {
   int resetIn = -1;
   r.detail = "no result within the frame limit";
   for (int f = 1; f <= c.frames; f++) {
-    nes_machine_set_pad(m, 0, c.press_start_at && f >= c.press_start_at && f < c.press_start_at + 5 ? NES_PAD_START : 0);
+    nes_machine_set_pad(m, 0, c.press_start_at && f >= c.press_start_at && f < c.press_start_at + 5 ? c.buttons : 0);
     nes_machine_run_frame(m);
     if (c.judge == Judge::Blargg) {
       if (nes_machine_peek(m, 0x6001) != 0xDE || nes_machine_peek(m, 0x6002) != 0xB0 ||
@@ -177,6 +267,15 @@ Result runCase(const RomCase& c, const std::string& root) {
         r.detail = s;
         break;
       }
+    } else if (c.judge == Judge::Mapperel) {
+      if (f % 10) continue;
+      const std::string s = mapperelScreen(m);
+      if (!has(s, "DETAILED TEST RESULT:")) continue;
+      const int mapper = std::atoi(std::strstr(c.path, "testroms/M") + 10);
+      r.passed = has(s, zxt::fmt("%03d ", mapper).c_str()) && has(s, "DETAILED TEST RESULT: 0000") &&
+                 (has(s, "CHR ROM OK") || has(s, "CHR RAM OK")) && (!c.must_show || has(s, c.must_show));
+      r.detail = s;
+      break;
     } else if (f == c.frames) {
       const uint64_t h = fbHash(m);
       r.passed = h == c.hash;
@@ -221,6 +320,7 @@ TEST_CASE("test ROMs") {
     } else {
       INFO(c.path << ": " << r.detail);
       CHECK(r.passed);
+      if (!r.passed) std::printf("[FAIL] %s (submapper %d): %s\n", c.path, c.submapper, r.detail.c_str());
       passed += r.passed;
     }
   }

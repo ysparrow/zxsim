@@ -69,6 +69,8 @@ typedef struct NESMapperOps {
     /* Mapper registers only; the generic cart fields are saved by state.c. May be NULL. */
     void    (*save)(const NESCart *c, ZXW *w);
     int     (*load)(NESCart *c, ZXR *r);
+    /* $0000-$3EFF for the debugger, no side effects. NULL = chr_map / nt_map. */
+    uint8_t (*ppu_peek)(const NESCart *c, uint16_t addr);
 } NESMapperOps;
 
 struct NESCart {
@@ -95,7 +97,28 @@ struct NESCart {
     uint8_t  vram[0x1000];      /* console nametable RAM, plus 2K for four-screen */
     union {
         struct { uint8_t shift, count, control, chr0, chr1, prg; uint64_t last_write; } mmc1;
-        struct { uint8_t latch; } simple;
+        struct { uint8_t latch, extra; } simple;
+        struct {
+            uint8_t select, r[8], mirror, protect, latch, counter, reload, enable;
+            uint8_t a12, low;       /* A12 level; M2 falling edges seen while low */
+        } mmc3;                     /* 4 and 206 */
+        struct { uint8_t prg, chr[4], mirror, latch[2]; } mmc2;          /* 9 and 10 */
+        struct {
+            uint8_t cmd, chr[8], prg[4], mirror, irq_ctl;
+            uint16_t counter;
+        } fme7;
+        struct {
+            uint8_t  prg_mode, chr_mode, protect1, protect2, exram_mode, nt_map, fill_tile, fill_colour;
+            uint8_t  ram_bank, prg[4], chr_high, chr_last_b, mult_a, mult_b;
+            uint16_t chr[12];                       /* 8 sprite (A), 4 background (B) */
+            uint8_t  split_ctl, split_scroll, split_bank, irq_target, irq_enable, irq_pending;
+            /* what the chip infers from watching the PPU bus */
+            uint8_t  in_frame, scanline, detect, matches, idle;
+            uint8_t  after_sprites, column, split_line, split_y, in_split, ex_byte, after_nt;
+            uint16_t last_addr;
+            uint8_t  ram_slot;                      /* bit n: PRG slot n is RAM (derived) */
+            uint8_t  exram[0x400];
+        } mmc5;
     } reg;
 };
 
@@ -125,7 +148,9 @@ void    nes_cart_ppu_write(NESCart *c, uint16_t addr, uint8_t value, unsigned fl
 void    nes_cart_ram_write(NESCart *c, uint16_t addr, uint8_t value);    /* $6000-$7FFF */
 
 const NESMapperOps *nes_mapper_find(int mapper);            /* NULL if unsupported */
-extern const NESMapperOps nes_mapper000, nes_mapper001, nes_mapper002, nes_mapper003;
+extern const NESMapperOps nes_mapper000, nes_mapper001, nes_mapper002, nes_mapper003, nes_mapper004,
+    nes_mapper005, nes_mapper007, nes_mapper009, nes_mapper010, nes_mapper011, nes_mapper066, nes_mapper069,
+    nes_mapper071, nes_mapper206;
 
 /* --------------------------------------------------------------------- PPU */
 typedef struct NESPpu {

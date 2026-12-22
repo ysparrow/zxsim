@@ -9,6 +9,7 @@ extension AppModel {
         guard kind != machine else { return }
         input.machine = kind                 // releases everything held on the machine being left
         machine = kind
+        swapLook(to: kind)
         if kind == .nes { keyboardOverlay.window.orderOut(nil) }
         emulator.send(.activate(kind))
         status = emulator.status()

@@ -1,5 +1,7 @@
 #include <imgui.h>
 
+#include <string>
+
 #include "app/App.h"
 #include "ui/Ui.h"
 
@@ -51,6 +53,13 @@ void table(const char* id, const Row* rows, int n) {
     }
     ImGui::EndTable();
 }
+
+std::string nesKeys(const NesControls& c, int player) {
+    std::string s;
+    for (NesButton b : NesControlsEditor::kOrder)
+        if (auto k = c.key({player, b})) s += (s.empty() ? "" : ", ") + std::string(nesButtonTitle(b)) + " = " + keyName(*k);
+    return s.empty() ? "no keys" : s;
+}
 }  // namespace
 
 void drawKeyboardHelp(App& app) {
@@ -61,6 +70,12 @@ void drawKeyboardHelp(App& app) {
                            "with SYMBOL SHIFT and the key that shows the symbol (for example \" = SYMBOL SHIFT+P).");
         ImGui::SeparatorText("Spectrum keys");
         table("keys", kKeys, int(sizeof kKeys / sizeof kKeys[0]));
+        ImGui::SeparatorText("NES controllers");
+        ImGui::TextWrapped("Player 1: %s.", nesKeys(app.prefs.nesControls, 0).c_str());
+        ImGui::TextWrapped("Player 2: %s.", nesKeys(app.prefs.nesControls, 1).c_str());
+        ImGui::TextWrapped("Machine > NES Controls changes the keys and gamepad buttons of both players. The first gamepad is "
+                           "player 1, the second player 2 (Machine > Swap Controllers exchanges them). F5 is the reset button; "
+                           "Machine > Power Cycle switches off and on.");
         ImGui::SeparatorText("Shortcuts");
         table("shortcuts", kShortcuts, int(sizeof kShortcuts / sizeof kShortcuts[0]));
     }

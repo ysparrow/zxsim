@@ -72,6 +72,7 @@ public:
     void init();
     void shutdown();
     void draw() const;
+    void drawStrip(int vertices) const;   // GL_TRIANGLE_STRIP with the same empty VAO
 
 private:
     GLuint vao_ = 0;

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "platform/Paths.h"
+#include "stb_image.h"
 
 namespace zx {
 namespace {
@@ -32,6 +33,15 @@ void chunk(std::vector<uint8_t>& out, const char* type, const std::vector<uint8_
     put32(out, ~crc32(body.data(), body.size()));
 }
 }  // namespace
+
+bool decodePngRgba(const std::vector<uint8_t>& file, int& w, int& h, std::vector<uint8_t>& rgba) {
+    int n = 0;
+    stbi_uc* px = stbi_load_from_memory(file.data(), int(file.size()), &w, &h, &n, 4);
+    if (!px) return false;
+    rgba.assign(px, px + size_t(w) * size_t(h) * 4);
+    stbi_image_free(px);
+    return true;
+}
 
 bool writePngRgba(const std::string& path, int w, int h, const uint8_t* rgba) {
     // raw scanlines with filter byte 0

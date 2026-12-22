@@ -1,6 +1,5 @@
 #include "input/Gamepads.h"
 
-#include "input/KeyMap.h"
 #include "platform/Log.h"
 
 namespace zx {
@@ -46,25 +45,42 @@ void Gamepads::handleEvent(const SDL_Event& e) {
     else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) remove(e.gdevice.which);
 }
 
-uint8_t Gamepads::poll() const {
-    uint8_t s = 0;
+std::vector<PadMask> Gamepads::poll() const {
+    static const struct { SDL_GamepadButton button; PadMask mask; } kButtons[] = {
+        {SDL_GAMEPAD_BUTTON_SOUTH, pad::south}, {SDL_GAMEPAD_BUTTON_EAST, pad::east},
+        {SDL_GAMEPAD_BUTTON_WEST, pad::west}, {SDL_GAMEPAD_BUTTON_NORTH, pad::north},
+        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, pad::leftShoulder}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, pad::rightShoulder},
+        {SDL_GAMEPAD_BUTTON_START, pad::menu}, {SDL_GAMEPAD_BUTTON_BACK, pad::options},
+    };
+    std::vector<PadMask> out;
     for (const Pad& p : pads_) {
         SDL_Gamepad* g = p.pad;
+        PadMask s = 0;
         auto btn = [&](SDL_GamepadButton b) { return SDL_GetGamepadButton(g, b); };
         int ax = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX);
         int ay = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);   // positive = down in SDL
         const bool right = btn(SDL_GAMEPAD_BUTTON_DPAD_RIGHT), left = btn(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
         const bool up = btn(SDL_GAMEPAD_BUTTON_DPAD_UP), down = btn(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-        if (right || (!left && ax > kDeadZone)) s |= KeyMap::kRight;
-        if (left || (!right && ax < -kDeadZone)) s |= KeyMap::kLeft;
-        if (up || (!down && ay < -kDeadZone)) s |= KeyMap::kUp;
-        if (down || (!up && ay > kDeadZone)) s |= KeyMap::kDown;
-        if (btn(SDL_GAMEPAD_BUTTON_SOUTH) || btn(SDL_GAMEPAD_BUTTON_EAST) || btn(SDL_GAMEPAD_BUTTON_WEST) ||
-            btn(SDL_GAMEPAD_BUTTON_NORTH) || btn(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) ||
-            btn(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) || SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kDeadZone)
-            s |= KeyMap::kFire;
+        if (right || (!left && ax > kDeadZone)) s |= pad::right;
+        if (left || (!right && ax < -kDeadZone)) s |= pad::left;
+        if (up || (!down && ay < -kDeadZone)) s |= pad::up;
+        if (down || (!up && ay > kDeadZone)) s |= pad::down;
+        for (const auto& b : kButtons)
+            if (btn(b.button)) s |= b.mask;
+        if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > kDeadZone) s |= pad::leftTrigger;
+        if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kDeadZone) s |= pad::rightTrigger;
+        out.push_back(s);
     }
-    return s;
+    return out;
+}
+
+std::vector<std::string> Gamepads::names() const {
+    std::vector<std::string> out;
+    for (const Pad& p : pads_) {
+        const char* n = SDL_GetGamepadName(p.pad);
+        out.push_back(n ? n : "Gamepad");
+    }
+    return out;
 }
 
 }  // namespace zx

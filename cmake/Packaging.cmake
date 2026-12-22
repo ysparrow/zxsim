@@ -1,6 +1,6 @@
 # Install rules and CPack. Windows layout is flat (the zip root):
-#   ZXSim.exe zxrun.exe shaders/ roms/48.rom roms/README.txt docs/
-# Linux/macOS use a prefix layout: bin/, share/zxsim/{shaders,roms}, share/applications, share/icons, share/doc/zxsim.
+#   ZXSim.exe zxrun.exe shaders/ skins/ roms/48.rom roms/README.txt docs/
+# Linux/macOS use a prefix layout: bin/, share/zxsim/{shaders,skins,roms}, share/applications, share/icons, share/doc/zxsim.
 # The app finds shaders/ROMs next to the exe or in ../share/zxsim (desktop/src/platform/Paths.cpp).
 include(GNUInstallDirs)
 set(_root "${PROJECT_SOURCE_DIR}")
@@ -17,6 +17,8 @@ endif()
 if(TARGET ZXSim)
   install(TARGETS ZXSim RUNTIME DESTINATION "${_bin}")
   install(DIRECTORY "${_root}/desktop/shaders/" DESTINATION "${_data}/shaders" FILES_MATCHING PATTERN "*.glsl")
+  install(DIRECTORY "${_root}/Sources/ZXSim/Resources/Skins/" DESTINATION "${_data}/skins"
+          FILES_MATCHING PATTERN "*.png" PATTERN "*.json")
   install(FILES "${_root}/roms/48.rom" "${_root}/roms/README.txt" DESTINATION "${_data}/roms")
   if(UNIX AND NOT APPLE)
     install(FILES "${_root}/desktop/res/zxsim.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
@@ -33,7 +35,7 @@ install(DIRECTORY "${_root}/docs/" DESTINATION "${_doc}" FILES_MATCHING PATTERN 
 set(CPACK_PACKAGE_NAME "ZXSim")
 set(CPACK_PACKAGE_VENDOR "ZXSim")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "ZX Spectrum 48K emulator")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "ZX Spectrum 48K and NES / Famicom emulator")
 set(CPACK_RESOURCE_FILE_README "${_root}/README.md")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
 if(WIN32)

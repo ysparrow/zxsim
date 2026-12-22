@@ -9,11 +9,13 @@ void main() {
 #endif
 
 #ifdef FRAGMENT_SHADER
-uniform usampler2D u_idx;   // 352x296 R8UI palette indices, row 0 = top of the picture
+uniform usampler2D u_idx;   // palette indices (R8UI or R16UI), row 0 = top of the picture
 uniform vec4 u_rect;        // picture rectangle in framebuffer pixels, origin top-left: x, y, w, h
-uniform vec2 u_src;         // source size (352, 296)
+uniform vec2 u_src;         // source size
+uniform float u_cropY;      // source lines hidden at the top and at the bottom
+uniform uint u_mask;        // palette size - 1
 uniform float u_fbH;        // framebuffer height (gl_FragCoord has its origin at the bottom)
-uniform vec4 u_pal[16];     // sRGB palette (the default framebuffer is not sRGB-converted)
+uniform sampler2D u_pal;      // sRGB palette, one row (the default framebuffer is not sRGB-converted)
 out vec4 o_color;
 
 void main() {
@@ -23,7 +25,8 @@ void main() {
         o_color = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
-    ivec2 p = ivec2(uv * u_src);
-    o_color = vec4(u_pal[texelFetch(u_idx, p, 0).r & 15u].rgb, 1.0);
+    ivec2 p = ivec2(uv * vec2(u_src.x, u_src.y - 2.0 * u_cropY) + vec2(0.0, u_cropY));
+    int i = int(texelFetch(u_idx, p, 0).r & u_mask);
+    o_color = vec4(texelFetch(u_pal, ivec2(i, 0), 0).rgb, 1.0);
 }
 #endif

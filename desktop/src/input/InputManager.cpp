@@ -10,6 +10,10 @@ bool InputManager::isModifier(SDL_Scancode sc) {
 void InputManager::keyDown(SDL_Scancode sc, bool repeat) {
     if (sc == SDL_SCANCODE_TAB) { if (!repeat && onTurbo) onTurbo(true); return; }
     if (repeat) return;
+    if (machine_ == MachineKind::Nes) {
+        if (nes_.slotOfKey(sc)) { nesKeys_.insert(sc); sendPads(); }
+        return;
+    }
     switch (sc) {
         case SDL_SCANCODE_LSHIFT: lshift_ = true; recompute(); return;
         case SDL_SCANCODE_RSHIFT: rshift_ = true; recompute(); return;
@@ -29,6 +33,10 @@ void InputManager::keyDown(SDL_Scancode sc, bool repeat) {
 
 void InputManager::keyUp(SDL_Scancode sc) {
     if (sc == SDL_SCANCODE_TAB) { if (onTurbo) onTurbo(false); return; }
+    if (machine_ == MachineKind::Nes) {
+        if (nesKeys_.erase(sc)) sendPads();
+        return;
+    }
     switch (sc) {
         case SDL_SCANCODE_LSHIFT: lshift_ = false; recompute(); return;
         case SDL_SCANCODE_RSHIFT: rshift_ = false; recompute(); return;
@@ -41,12 +49,33 @@ void InputManager::keyUp(SDL_Scancode sc) {
     if (held_.erase(int(sc))) recompute();
 }
 
+void InputManager::setGamepads(const std::vector<PadMask>& pads) {
+    pads_ = pads;
+    gamepad_ = pad::kempston(pads);
+    if (machine_ == MachineKind::Nes) sendPads(); else recompute();
+}
+
+void InputManager::sendPads() {
+    if (machine_ != MachineKind::Nes) return;
+    const auto p = nesinput::ports(nesKeys_, pads_, swap_, nes_);
+    if (p == sentPads_) return;
+    sentPads_ = p;
+    if (send) send(cmd::NesPads{p.first, p.second});
+}
+
 void InputManager::releaseAll() {
     held_.clear();
     lshift_ = rshift_ = lctrl_ = rctrl_ = lalt_ = ralt_ = false;
     virtualKeys_ = 0;
     gamepad_ = 0;
+    nesKeys_.clear();
+    pads_.clear();
     if (onTurbo) onTurbo(false);
+    if (machine_ == MachineKind::Nes) {
+        sentPads_ = {0, 0};
+        if (send) send(cmd::NesPads{0, 0});
+        return;
+    }
     sentMatrix_ = 0;
     sentKempston_ = 0;
     if (send) { send(cmd::ReleaseAllKeys{}); send(cmd::Kempston{0}); }
@@ -54,6 +83,7 @@ void InputManager::releaseAll() {
 }
 
 void InputManager::recompute() {
+    if (machine_ != MachineKind::Spectrum) return;
     KeyMask matrix = 0;
     uint8_t kemp = gamepad_;
     bool suppressCaps = false;

@@ -5,8 +5,11 @@
 #pragma once
 #include <SDL3/SDL.h>
 
+#include <string>
+
 namespace zx {
 class App;
+struct Skin;
 
 namespace ui {
 
@@ -17,7 +20,11 @@ enum class Action {
     SaveStateAs, StatesWindow, ExportSnapshot,
 };
 
-void runAction(App& app, Action a);
+void runAction(App& app, Action a);   // does nothing for a Spectrum action while the NES is active
+// The name of a key as printed on the user's keyboard ("Z", "Left Shift", "Keypad 0").
+std::string keyName(int scancode);
+// The title of a skin, or its id in words if the font lacks the letters (no Cyrillic font on the system).
+std::string skinTitle(const Skin& s);
 // "F5", "Alt+Enter", ... for menu items ("" if none).
 const char* shortcutText(Action a);
 // Handles function-key / Alt+Enter style shortcuts on key down. Returns true if consumed.
@@ -37,6 +44,7 @@ void drawProfileManager(App& app);           // Manage Profiles window (ProfileM
 void drawProfileDialogs(App& app);           // profile name / import-conflict modals (ProfileManager.cpp)
 void drawTapeBlockWindow(App& app);            // Tape > Block List (TapeBlockWindow.cpp)
 void drawSpectrumKeyboard(App& app);          // F8 on-screen keyboard (KeyboardOverlay.cpp)
+void drawNesControls(App& app);               // Machine > NES Controls (NesControlsWindow.cpp)
 void drawStatusOverlay(App& app, float topY); // fps / tape / disk / audio / REC line over the picture
 void drawMessages(App& app);                  // error / confirm modals queued with App::showMessage / confirm
 void drawStatesWindow(App& app);             // File > States... (ui/StatesWindow.cpp)

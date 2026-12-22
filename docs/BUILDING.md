@@ -101,7 +101,7 @@ Open **Developer PowerShell for VS 2022** (or run `VsDevCmd.bat -arch=x64`), so 
 git clone <repo> zxsim; cd zxsim
 cmake --preset windows-msvc
 cmake --build --preset windows-msvc-release
-ctest --preset windows-msvc-release           # core tests (about 20 s)
+ctest --preset windows-msvc-release           # all tests (a few minutes)
 cpack --config out\build\windows-msvc\CPackConfig.cmake -C Release   # zip package
 ```
 
@@ -109,9 +109,9 @@ Outputs, in `out\build\windows-msvc\`:
 
 | Path | What |
 |---|---|
-| `desktop\Release\ZXSim.exe` | the emulator; `shaders\` is copied next to it after each build |
+| `desktop\Release\ZXSim.exe` | the emulator; `shaders\` and `skins\` are copied next to it after each build |
 | `tools\zxrun-cli\Release\zxrun.exe`, `pnghash.exe` | headless runner and the PNG hash helper used by the golden check |
-| `package\ZXSim-<version>-win64.zip` | `ZXSim.exe`, `zxrun.exe`, `shaders\`, `roms\48.rom`, `docs\` |
+| `package\ZXSim-<version>-win64.zip` | `ZXSim.exe`, `zxrun.exe`, `shaders\`, `skins\`, `roms\48.rom`, `docs\` |
 
 The build is a single static `.exe` (SDL3 is linked statically), so the zip needs no DLLs or runtime installers. Run `cmake --install out\build\windows-msvc --config Release --prefix <dir>` to get the same layout in a folder. To run from the repository during development: `out\build\windows-msvc\desktop\Release\ZXSim.exe [file]`.
 
@@ -136,7 +136,7 @@ out/build/linux-gcc/desktop/Release/ZXSim [file]
 
 SDL3 is built from source with X11, Wayland, PulseAudio, PipeWire and ALSA support when those packages are present, and picks one at run time. `cpack --config out/build/linux-gcc/CPackConfig.cmake -C Release` makes a `ZXSim-<version>-linux-<arch>.tar.gz`. `cmake --install out/build/linux-gcc --config Release --prefix ~/.local` installs `bin/ZXSim`, `bin/zxrun`, `share/zxsim/{shaders,roms}`, `share/applications/zxsim.desktop`, and the icon; the app finds `share/zxsim` relative to the binary. Settings and states go to `~/.local/share/ZXSim/` (the XDG data folder).
 
-The CMake build also has the NES core, its tests and `nesrun`. The desktop app for Windows and Linux does not run NES games yet. No NES ROMs are included.
+The CMake build also has the NES core, its tests and `nesrun`. No NES ROMs are included.
 
 On macOS the same presets (`macos-clang`) build the portable front end next to the Swift app; this is used for cross-checking, and the Swift app remains the Mac product.
 

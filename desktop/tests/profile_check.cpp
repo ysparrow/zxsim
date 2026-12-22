@@ -25,9 +25,10 @@ int main() {
     DisplayLook l2 = look; l2.crt.noise = 0.5f;
     CHECK(lib.isModified(l2));
     CHECK(lib.title(lib.profiles[0], l2) == "My TV (modified)");
-    std::string text = profilesToText(lib);
-    DisplayProfileLibrary back = profilesFromText(text);
-    CHECK(back.profiles.size() == 1 && back.activeId == lib.activeId && back.profiles[0].id == lib.profiles[0].id);
+    std::string text = profilesToText(lib, {lib.profiles[0].id, ""});
+    ActiveProfiles active;
+    DisplayProfileLibrary back = profilesFromText(text, active);
+    CHECK(back.profiles.size() == 1 && active.spectrum == lib.profiles[0].id && back.profiles[0].id == lib.profiles[0].id);
     CHECK(back.profiles[0].look.matches(look));
     CHECK(back.profiles[0].look.crt.preset == Preset::Custom);
     // export / import

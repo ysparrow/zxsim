@@ -107,5 +107,9 @@ void FullscreenTriangle::draw() const {
     gl.BindVertexArray(vao_);
     gl.DrawArrays(GL_TRIANGLES, 0, 3);
 }
+void FullscreenTriangle::drawStrip(int vertices) const {
+    gl.BindVertexArray(vao_);
+    gl.DrawArrays(GL_TRIANGLE_STRIP, 0, vertices);
+}
 
 }  // namespace zx

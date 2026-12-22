@@ -48,7 +48,7 @@ void drawProfileManager(App& app) {
         ImGui::SameLine();
         if (ImGui::Button("Done")) d.showManager = false;
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        ImGui::TextWrapped("Profiles store every Display Settings slider plus Screen Glare, Aspect Correction and Frame Blending. "
+        ImGui::TextWrapped("Profiles store every Display Settings slider plus Screen Glare, Aspect Correction, Frame Blending and the Skin. "
                            "\"Update from Current Settings\" and \"Export...\" use the selected profile.");
         ImGui::PopStyleColor();
     }

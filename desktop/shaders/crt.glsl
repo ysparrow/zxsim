@@ -1,10 +1,13 @@
 // crt.glsl - ZXSim CRT pipeline (port of Sources/ZXSim/Resources/CRT.metal).
-// One file, four programs: ShaderProgram::build() is called with PASS_FRAME / PASS_BLEND /
-// PASS_BLUR / PASS_DISPLAY defined (the #version line and VERTEX_SHADER/FRAGMENT_SHADER come from the loader).
+// One file, several programs: ShaderProgram::build() is called with PASS_FRAME / PASS_NES_FRAME /
+// PASS_BLEND / PASS_BLUR / PASS_DISPLAY defined (the #version line and VERTEX_SHADER/FRAGMENT_SHADER come from the loader).
 //
-//   PASS_FRAME   (once per emulated frame, 352x296, RGBA16F linear light)
+//   PASS_FRAME   (once per emulated frame, RGBA16F linear light; 352x296 for the Spectrum. The
+//                processed image may be `hScale` times wider than the source.)
 //                palette -> PAL composite model (YUV low-pass at the 7 MHz pixel clock, optional
 //                delay-line chroma averaging) -> linear light -> phosphor persistence.
+//   PASS_NES_FRAME  the same for the NES (512x240, two pixels per dot): a decoder of the PPU's
+//                composite signal (see video/NesComposite.h).
 //   PASS_BLEND   (per display refresh) mix of two consecutive persisted frames by emulated-frame timing.
 //   PASS_BLUR    separable Gaussian at half resolution for bloom / halation.
 //   PASS_DISPLAY (per display refresh, framebuffer resolution) barrel curvature, Gaussian beam,
@@ -25,7 +28,7 @@ void main() {
 
 #ifdef FRAGMENT_SHADER
 
-// Must match Renderer makeUniforms() (32 floats, same order as Renderer.swift / CRT.metal).
+// Must match Renderer makeUniforms() (36 floats, same order as Renderer.swift / CRT.metal).
 layout(std140) uniform Uniforms {
     float palEnabled;    // 0
     float sigmaC;        // 1  chroma low-pass sigma, pixels
@@ -56,17 +59,30 @@ layout(std140) uniform Uniforms {
     float rectW;         // 26
     float rectH;         // 27
     float bloomRadius;   // 28
-    float srcW;          // 29
+    float srcW;          // 29  source pixels (before hScale)
     float srcH;          // 30
     float glare;         // 31  1 = bright pixels widen the beam (halation)
+    float hScale;        // 32  processed width / source width
+    float cropY;         // 33  source lines hidden at the top and at the bottom
+    float hRadius;       // 34  horizontal beam loop radius, processed pixels (WIDE_BEAM)
+    float indexMask;     // 35  palette size - 1
 };
 
 out vec4 o_color;
 
+#if defined(PASS_FRAME) || defined(PASS_NES_FRAME)
+// Common end of the frame passes: CRT gamma, brightness and phosphor persistence in linear light
+// (emitted light adds) against the previous persisted frame.
+vec4 finishFrame(vec3 rgb, vec3 old) {
+    vec3 lin = pow(rgb, vec3(crtGamma)) * brightness;   // linear light
+    return vec4(phosphorDecay > 0.0 ? mix(lin, old, phosphorDecay) : lin, 1.0);
+}
+#endif
+
 #ifdef PASS_FRAME
-uniform usampler2D u_idx;   // 352x296 R8UI palette indices
+uniform usampler2D u_idx;   // palette indices
 uniform sampler2D u_prev;   // previous persisted frame (RGBA16F, linear light)
-uniform vec4 u_pal[16];     // sRGB palette
+uniform sampler2D u_pal;    // sRGB palette, one row
 
 vec3 rgb2yuv(vec3 c) {
     float y = dot(c, vec3(0.299, 0.587, 0.114));
@@ -77,12 +93,14 @@ vec3 yuv2rgb(vec3 c) {
                 c.x - 0.39465 * c.y - 0.58060 * c.z,
                 c.x + 2.03211 * c.y);
 }
-vec3 palAt(ivec2 q) { return u_pal[texelFetch(u_idx, q, 0).r & 15u].rgb; }
+vec3 palAt(ivec2 q) { return texelFetch(u_pal, ivec2(int(texelFetch(u_idx, q, 0).r & uint(indexMask)), 0), 0).rgb; }
 
 void main() {
     ivec2 sz = textureSize(u_idx, 0);
     int W = sz.x, H = sz.y;
-    ivec2 p = clamp(ivec2(gl_FragCoord.xy), ivec2(0), ivec2(W - 1, H - 1));
+    // `op` is the output (processed) pixel, `p` the source pixel under it.
+    ivec2 op = clamp(ivec2(gl_FragCoord.xy), ivec2(0), ivec2(textureSize(u_prev, 0).x - 1, H - 1));
+    ivec2 p = ivec2(op.x / max(int(hScale), 1), op.y);
     vec3 yuv;
     if (palEnabled > 0.5) {
         // One pixel = one sample of the 7 MHz pixel clock; luma and chroma are separate Gaussian low-pass filters.
@@ -113,10 +131,96 @@ void main() {
         yuv = vec3(a.x, a.yz * saturation);
     }
     vec3 rgb = clamp(yuv2rgb(yuv), 0.0, 1.0);
-    vec3 lin = pow(rgb, vec3(crtGamma)) * brightness;   // linear light
-    // Phosphor persistence in linear light (emitted light adds).
-    vec3 old = texelFetch(u_prev, p, 0).rgb;
-    o_color = vec4(phosphorDecay > 0.0 ? mix(lin, old, phosphorDecay) : lin, 1.0);
+    o_color = finishFrame(rgb, texelFetch(u_prev, op, 0).rgb);
+}
+#endif
+
+#ifdef PASS_NES_FRAME
+// Composite signal decoder of the NES. Must match video/NesComposite.cpp.
+uniform usampler2D u_idx;    // 256x240 R16UI: colour (6 bits), emphasis (3 bits)
+uniform sampler2D u_prev;    // previous persisted frame (two pixels per dot)
+uniform sampler2D u_pal;     // sRGB palette, 512x1
+uniform sampler2D u_table;   // 512x13: the signal of every pixel at 12 phases, then its mean
+// [0] phase of dot (0,0) in 1/12 cycles, phase per line, samples per dot, PAL (V switch, delay line)
+// [1] line 0 is an odd (-V) line, kernel length, radius (first tap = centre - radius), dot crawl
+//     (0: no subcarrier in luma ... 1: the signal through the notch)
+// [2] (2cos, 2sin) of the reference at each phase, two phases per vector
+// [8], [32], [56] kernels: luma plain, luma notched, chroma; 96 weights each
+layout(std140) uniform NesParams { vec4 np[80]; };
+const int kTaps = 96;
+
+float weight(int base, int j) { return np[base + (j >> 2)][j & 3]; }
+vec2 reference(int p) { vec4 v = np[2 + (p >> 1)]; return (p & 1) == 0 ? v.xy : v.zw; }
+int pixelAt(int x, int y, int W) { return int(texelFetch(u_idx, ivec2(clamp(x, 0, W - 1), y), 0).r & 511u); }
+float signalAt(int pixel, int row) { return texelFetch(u_table, ivec2(pixel, row), 0).r; }
+
+int wrap12(int n) { int p = n % 12; return p < 0 ? p + 12 : p; }
+
+void main() {
+    ivec2 sz = textureSize(u_idx, 0);
+    int W = sz.x, H = sz.y;
+    ivec2 op = clamp(ivec2(gl_FragCoord.xy), ivec2(0), ivec2(textureSize(u_prev, 0).x - 1, H - 1));
+    int x = op.x / 2, y = op.y;
+    vec3 old = texelFetch(u_prev, op, 0).rgb;
+
+    if (palEnabled < 0.5) {                          // RGB monitor: the palette as it is
+        vec3 c = texelFetch(u_pal, ivec2(pixelAt(x, y, W), 0), 0).rgb;
+        float l = dot(c, vec3(0.299, 0.587, 0.114));
+        o_color = finishFrame(clamp(l + (c - l) * saturation, 0.0, 1.0), old);
+        return;
+    }
+
+    int spd = int(np[0].z), count = min(int(np[1].y), kTaps);
+    bool isPal = np[0].w > 0.5;
+    // On a PAL odd line the colour generator runs mirrored about the U axis (13 - p), signal and reference
+    // alike, so flat colours are unchanged while everything that is not flat chroma changes sign in V,
+    // as on a real set.
+    bool odd = isPal && ((int(np[1].x) + y) & 1) != 0;
+    bool useDL = isPal && delayLine > 0.001 && y > 0;
+    // First sample of the window (sample i of the line covers [i, i+1)).
+    int first = ((2 * op.x + 1) * spd) / 4 - int(np[1].z);
+    int perLine = int(np[0].y);
+    int lineStart = int(np[0].x) + y * perLine;
+
+    // Walk the window dot by dot; outside the picture the edge dot goes on.
+    int dotX = (first + 1024 * spd) / spd - 1024;
+    int inDot = first - dotX * spd;
+    int c0 = pixelAt(dotX, y, W);
+    int c1 = useDL ? pixelAt(dotX, y - 1, W) : c0;
+    float mean0 = signalAt(c0, 12);
+    int p0 = wrap12(lineStart + first);
+    int p1 = wrap12(lineStart - perLine + first);
+
+    float yPlain = 0.0, yNotched = 0.0;
+    vec2 uv0 = vec2(0.0), uv1 = vec2(0.0);
+    for (int j = 0; j < count; j++) {
+        int q = odd ? (13 - p0) % 12 : p0;
+        float v = signalAt(c0, q), wc = weight(56, j);
+        yPlain += weight(8, j) * mean0;
+        yNotched += weight(32, j) * v;
+        uv0 += wc * v * reference(q);
+        if (useDL) {
+            int q1 = odd ? p1 : (13 - p1) % 12;      // the line above has the other parity
+            uv1 += wc * signalAt(c1, q1) * reference(q1);
+            p1 = p1 == 11 ? 0 : p1 + 1;
+        }
+        p0 = p0 == 11 ? 0 : p0 + 1;
+        if (++inDot == spd) {
+            inDot = 0;
+            dotX++;
+            c0 = pixelAt(dotX, y, W);
+            mean0 = signalAt(c0, 12);
+            if (useDL) c1 = pixelAt(dotX, y - 1, W);
+        }
+    }
+    vec2 uv = useDL ? mix(uv0, 0.5 * (uv0 + uv1), delayLine) : uv0;
+    uv *= saturation;
+    float luma = mix(yPlain, yNotched, np[1].w);
+    // The matrix of colour.c.
+    vec3 rgb = vec3(luma + 1.140 * uv.y,
+                    luma - 0.395 * uv.x - 0.581 * uv.y,
+                    luma + 2.032 * uv.x);
+    o_color = finishFrame(clamp(rgb, 0.0, 1.0), old);
 }
 #endif
 
@@ -190,7 +294,8 @@ void main() {
 
     vec2 suv = cs * 0.5 + 0.5;
     vec2 srcSize = vec2(srcW, srcH);
-    vec2 sp = suv * srcSize;      // source-pixel coordinates, pixel centres at +0.5
+    // source-pixel coordinates, pixel centres at +0.5 (cropped lines are outside)
+    vec2 sp = suv * vec2(srcW, srcH - 2.0 * cropY) + vec2(0.0, cropY);
 
     // Worn-TV horizontal jitter: per-scanline displacement + slow wobble.
     if (jitter > 0.0) {
@@ -203,7 +308,10 @@ void main() {
     int W = int(srcSize.x), H = int(srcSize.y);
     int line0 = int(floor(sp.y));
     float fy = sp.y - (float(line0) + 0.5);
-    int x0 = int(floor(sp.x));
+    // Horizontally the beam is evaluated in processed pixels.
+    float px = sp.x * hScale;
+    int PW = W * int(hScale);
+    int x0 = int(floor(px));
     vec3 col = vec3(0.0), plain = vec3(0.0);
     for (int k = -1; k <= 1; k++) {
         int L = clamp(line0 + k, 0, H - 1);
@@ -211,22 +319,45 @@ void main() {
         float wyTri = max(0.0, 1.0 - abs(dy));
         vec3 aBeam = vec3(0.0), aPlain = vec3(0.0);
         float sumWx = 0.0;
+#ifdef WIDE_BEAM
+        // Processed images wider than the source (the NES). The same beam, but cheap enough for large
+        // windows: the profile's size comes once per line, from the brightness under the pixel, not from
+        // every texel; and the farther neighbouring line, which only reaches here with the tail of its
+        // profile, gets three taps.
+        float pc = clamp(px - 0.5, 0.0, float(PW - 1));
+        int i0 = int(pc);
+        vec3 under = mix(texelFetch(u_img, ivec2(i0, L), 0).rgb, texelFetch(u_img, ivec2(min(i0 + 1, PW - 1), L), 0).rgb, fract(pc));
+        float bw = glare > 0.5 ? pow(max(max(under.r, under.g), under.b), 0.45) : 0.5;
+        float sy = mix(beamMin, beamMax, bw);
+        float sx = max(hSpot * (1.0 + 0.6 * bw * glare), 0.05) * hScale;
+        float fall = -0.5 / (sx * sx);
+        int Rk = k != 0 && (k < 0) == (fy > 0.0) ? 1 : int(hRadius);
+        for (int xi = -Rk; xi <= Rk; xi++) {
+            float dx = px - (float(x0 + xi) + 0.5);
+            float wx = exp(dx * dx * fall);
+            aPlain += texelFetch(u_img, ivec2(clamp(x0 + xi, 0, PW - 1), L), 0).rgb * wx;
+            sumWx += wx;
+        }
+        aBeam = aPlain * (exp(-dy * dy / (2.0 * sy * sy)) * (0.4 / sy));
+        aPlain *= wyTri;
+#else
         for (int xi = -2; xi <= 2; xi++) {
-            int X = clamp(x0 + xi, 0, W - 1);
-            float dx = sp.x - (float(x0 + xi) + 0.5);
+            int X = clamp(x0 + xi, 0, PW - 1);
+            float dx = px - (float(x0 + xi) + 0.5);
             vec3 t = texelFetch(u_img, ivec2(X, L), 0).rgb;
             float lum = max(max(t.r, t.g), t.b);
             float b = pow(lum, 0.45);                        // perceptual brightness
             // With glare on, bright lines/spots widen and spill onto dark neighbours (halation).
             float bw = glare > 0.5 ? b : 0.5;
             float sy = mix(beamMin, beamMax, bw);
-            float sx = max(hSpot * (1.0 + 0.6 * bw * glare), 0.05);
+            float sx = max(hSpot * (1.0 + 0.6 * bw * glare), 0.05) * hScale;   // hSpot is in source pixels
             float wx = exp(-dx * dx / (2.0 * sx * sx));
             float wyBeam = exp(-dy * dy / (2.0 * sy * sy)) * (0.4 / sy);   // energy-conserving
             aBeam += t * wx * wyBeam;
             aPlain += t * wx * wyTri;
             sumWx += wx;
         }
+#endif
         sumWx = max(sumWx, 1e-4);
         col += aBeam / sumWx;
         plain += aPlain / sumWx;
@@ -264,7 +395,10 @@ void main() {
     col = col * m;
 
     // Bloom / halation is added after the mask (glass haze isn't masked).
-    if (bloom > 0.0) col += texture(u_bloom, suv).rgb * bloom;
+    if (bloom > 0.0) {
+        vec2 buv = cropY > 0.0 ? vec2(suv.x, (suv.y * (srcH - 2.0 * cropY) + cropY) / srcH) : suv;
+        col += texture(u_bloom, buv).rgb * bloom;
+    }
 
     o_color = vec4(srgbEncode(max(col, 0.0) * edge), 1.0);
 }

@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=ZXSim
-GenericName=ZX Spectrum Emulator
-Comment=ZX Spectrum 48K emulator with CRT display, tape and TR-DOS disks
+GenericName=ZX Spectrum and NES Emulator
+Comment=ZX Spectrum 48K and NES / Famicom emulator with CRT display
 Exec=ZXSim %f
 Icon=zxsim
 Terminal=false
 Categories=Game;Emulator;
-MimeType=application/x-spectrum-tap;application/x-spectrum-z80;application/x-spectrum-sna;
+MimeType=application/x-spectrum-tap;application/x-spectrum-z80;application/x-spectrum-sna;application/x-nes-rom;
 StartupWMClass=ZXSim

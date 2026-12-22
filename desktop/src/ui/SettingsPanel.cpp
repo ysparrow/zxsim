@@ -26,10 +26,10 @@ bool slider(DisplayModel& d, const char* title, float CRTSettings::*field, const
 void presetCombo(DisplayModel& d) {
     const DisplayLook look = d.currentLook();
     const DisplayProfile* active = d.lib.active();
-    const std::string current = active ? d.lib.title(*active, look) : std::string(presetTitle(d.crt.preset));
+    const std::string current = active ? d.lib.title(*active, look) : std::string(d.title(d.crt.preset));
     if (!ImGui::BeginCombo("Preset", current.c_str())) return;
     for (Preset p : {Preset::Raw, Preset::Sharp, Preset::Pal, Preset::Worn}) {
-        if (ImGui::Selectable(presetTitle(p), !active && d.crt.preset == p)) d.selectBuiltIn(p);
+        if (ImGui::Selectable(d.title(p), !active && d.crt.preset == p)) d.selectBuiltIn(p);
     }
     if (!d.lib.profiles.empty()) {
         ImGui::Separator();
@@ -74,20 +74,31 @@ void drawSettingsPanel(App& app) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rename, delete, update, import and export profiles");
         ImGui::Spacing();
 
-        // Palette
-        if (ImGui::BeginCombo("Palette", paletteTitle(d.crt.palette))) {
+        const Skin* skin = findSkin(app.prefs.skin);
+        if (ImGui::BeginCombo("Skin", skin ? skinTitle(*skin).c_str() : "None")) {
+            if (ImGui::Selectable("None", !skin)) { app.prefs.skin.clear(); app.commitPrefs(); }
+            for (const Skin& s : allSkins())
+                if (ImGui::Selectable(skinTitle(s).c_str(), skin == &s)) { app.prefs.skin = s.id; app.commitPrefs(); }
+            ImGui::EndCombo();
+        }
+        // The NES's palette comes from its signal.
+        const bool nes = d.machine() == MachineKind::Nes;
+        if (!nes && ImGui::BeginCombo("Palette", paletteTitle(d.crt.palette))) {
             for (PaletteKind k : {PaletteKind::Ideal, PaletteKind::Ula})
                 if (ImGui::Selectable(paletteTitle(k), d.crt.palette == k) && d.crt.palette != k) { d.crt.palette = k; d.edited(); }
             ImGui::EndCombo();
         }
-        if (ImGui::Checkbox("PAL composite chroma model", &d.crt.palEnabled)) d.edited();
+        if (ImGui::Checkbox(nes ? "Composite video signal" : "PAL composite chroma model", &d.crt.palEnabled)) d.edited();
 
         ImGui::BeginChild("##sliders", ImVec2(0, 0), ImGuiChildFlags_None);
         ImGui::PushItemWidth(-fs * 12);
-        section("PAL signal");
+        section(nes ? "Composite signal" : "PAL signal");
         slider(d, "Chroma bandwidth (MHz)", &CRTSettings::chromaBandwidthMHz);
         slider(d, "Luma bandwidth (MHz)", &CRTSettings::lumaBandwidthMHz);
+        ImGui::BeginDisabled(nes && !d.palRegion());   // NTSC sets have no delay line
         slider(d, "Delay-line averaging", &CRTSettings::delayLine);
+        ImGui::EndDisabled();
+        if (nes) slider(d, "Dot crawl", &CRTSettings::dotCrawl);
         slider(d, "Saturation", &CRTSettings::saturation);
         section("Phosphor");
         slider(d, "Persistence", &CRTSettings::phosphorDecay);

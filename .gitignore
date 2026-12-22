@@ -9,3 +9,7 @@ xcuserdata/
 games/
 roms/trdos.rom
 /out/
+/testdata/nes/
+*.nes
+*.sav
+*.nesstate

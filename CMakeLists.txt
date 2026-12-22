@@ -33,10 +33,15 @@ function(zx_add_core_library name dir)
 endfunction()
 
 zx_add_core_library(z80       Sources/Z80)
+zx_add_core_library(zxarchive Sources/ZXArchive)
 zx_add_core_library(zxtape    Sources/ZXTape)
+target_link_libraries(zxtape PUBLIC zxarchive)
 zx_add_core_library(zxbeta    Sources/ZXBeta)
 zx_add_core_library(zxmachine Sources/ZXMachine)
-target_link_libraries(zxmachine PUBLIC z80 zxtape zxbeta)
+target_link_libraries(zxmachine PUBLIC z80 zxtape zxbeta zxarchive)
+zx_add_core_library(m6502      Sources/M6502)
+zx_add_core_library(nesmachine Sources/NESMachine)
+target_link_libraries(nesmachine PUBLIC m6502 zxarchive)
 
 # --- Optional parts (created by later work; no edits needed here) -----------
 if(ZX_BUILD_TESTS)

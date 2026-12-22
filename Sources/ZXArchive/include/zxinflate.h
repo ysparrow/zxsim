@@ -1,5 +1,5 @@
 /* zxinflate.h - tiny inflate decoder shared by the tape (TZX CSW) and the
- * machine's ZIP reader. Returned buffers are malloc'd (free with free()). */
+ * ZIP reader. Returned buffers are malloc'd (free with free()). */
 #ifndef ZXINFLATE_H
 #define ZXINFLATE_H
 #include <stddef.h>

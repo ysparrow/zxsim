@@ -12,15 +12,22 @@ let package = Package(
     targets: [
         // Cycle-exact Z80 CPU core (C).
         .target(name: "Z80", path: "Sources/Z80", cSettings: cOpt),
+        // Inflate + ZIP reader shared by both machines (C).
+        .target(name: "ZXArchive", path: "Sources/ZXArchive", cSettings: cOpt),
         // Tape formats: TAP, TZX, WAV -> EAR pulse stream (C).
-        .target(name: "ZXTape", path: "Sources/ZXTape", cSettings: cOpt),
+        .target(name: "ZXTape", dependencies: ["ZXArchive"], path: "Sources/ZXTape", cSettings: cOpt),
         // Beta 128 interface: WD1793 FDC, TRD/SCL images (C).
         .target(name: "ZXBeta", path: "Sources/ZXBeta", cSettings: cOpt),
         // 48K machine: ULA, contention, beam renderer, beeper, glue (C).
-        .target(name: "ZXMachine", dependencies: ["Z80", "ZXTape", "ZXBeta"],
+        .target(name: "ZXMachine", dependencies: ["Z80", "ZXTape", "ZXBeta", "ZXArchive"],
                 path: "Sources/ZXMachine", cSettings: cOpt),
+        // Cycle-stepped 2A03 CPU core (C).
+        .target(name: "M6502", path: "Sources/M6502", cSettings: cOpt),
+        // NES / Famicom: PPU, APU, cartridges, mappers, states (C).
+        .target(name: "NESMachine", dependencies: ["M6502", "ZXArchive"],
+                path: "Sources/NESMachine", cSettings: cOpt),
         // macOS app: AppKit + Metal CRT renderer + Core Audio.
-        .executableTarget(name: "ZXSim", dependencies: ["ZXMachine"],
+        .executableTarget(name: "ZXSim", dependencies: ["ZXMachine", "NESMachine", "ZXArchive"],
                           path: "Sources/ZXSim",
                           resources: [.copy("Resources")]),
 

@@ -33,7 +33,7 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
 - `snapshot.c`: `.sna` / `.z80` load and `.z80` v3 save.
 - `state.c`: save states (`.zxstate`): chunked, checksummed, exact; see [EMULATION.md](EMULATION.md#save-states-zxstate). `ZXTape` and `ZXBeta` each have a `state.c` that serialises their own state.
 - `tape_rec.c`: SAVE: the SA-BYTES trap, MIC edge recording, the recorded tape.
-- `zip.c`, `media.c`: archive reader and `zx_machine_load_file` dispatch.
+- `media.c`: ZIP dispatch (the reader is in `Sources/ZXArchive`) and `zx_machine_load_file` dispatch.
 - `machine_internal.h`: timing constants (see [EMULATION.md](EMULATION.md)).
 
 ## App (Sources/ZXSim)

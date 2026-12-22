@@ -1,0 +1,33 @@
+# Core tests (doctest, C++17), one executable per module. Ported from Tests/*.
+zx_fetch_doctest()
+
+set(ZX_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+
+function(zx_add_test_suite name)
+  cmake_parse_arguments(A "" "LIB" "SOURCES" ${ARGN})
+  add_executable(${name} ${A_SOURCES} ${ZX_TEST_DIR}/test_main.cpp)
+  target_link_libraries(${name} PRIVATE ${A_LIB} doctest::doctest)
+  target_include_directories(${name} PRIVATE ${ZX_TEST_DIR})
+  target_compile_definitions(${name} PRIVATE
+    ZX_SOURCE_DIR="${PROJECT_SOURCE_DIR}" _CRT_SECURE_NO_WARNINGS)
+  if(MSVC)
+    target_compile_options(${name} PRIVATE /W3 /utf-8 /bigobj)
+  else()
+    target_compile_options(${name} PRIVATE -Wall)
+  endif()
+  set_target_properties(${name} PROPERTIES FOLDER tests)
+  add_test(NAME ${name} COMMAND ${name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  set_tests_properties(${name} PROPERTIES TIMEOUT 1800)
+endfunction()
+
+zx_add_test_suite(z80_tests LIB zx::z80
+  SOURCES z80/test_machine.cpp z80/fuse_tests.cpp z80/z80_unit_tests.cpp z80/zex_tests.cpp z80/speed_tests.cpp)
+
+zx_add_test_suite(zxmachine_tests LIB zx::zxmachine
+  SOURCES machine/machine_tests.cpp machine/media_tests.cpp machine/state_tests.cpp machine/tape_record_tests.cpp)
+
+zx_add_test_suite(zxtape_tests LIB zx::zxtape
+  SOURCES tape/tap_tzx_tests.cpp tape/wav_tests.cpp tape/tape_state_tests.cpp tape/tape_writer_tests.cpp)
+
+zx_add_test_suite(zxbeta_tests LIB zx::zxbeta
+  SOURCES beta/beta_fdc_tests.cpp beta/beta_image_state_tests.cpp)

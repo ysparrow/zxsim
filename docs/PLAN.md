@@ -50,6 +50,7 @@ ROMs: the 48K ROM is freely distributable (Amstrad permission); TR-DOS ROM loade
   - Disk: Beta 128 / TR-DOS with TRD and SCL images.
   - App: Metal CRT shader.
   - Headless runner: `swift run -c release zxrun --help`.
+- Windows/Linux port: done in phases (core under CMake, SDL3/ImGui front end, CRT pipeline, feature parity, packaging and CI). See [BUILDING.md](BUILDING.md#windows-and-linux-cmake), [ARCHITECTURE.md](ARCHITECTURE.md#desktop-front-end-desktop-windows-and-linux) and [USER_GUIDE.md](USER_GUIDE.md#windows-and-linux). Not yet: an installer with file-type registration, AppImage, code signing.
 - Next:
   - Auto-play for custom loaders (e.g. the TZX of Exolon). Auto-type LOAD "" on tape open is done.
   - Interactive testing of the app (menus, keyboard, gamepad).

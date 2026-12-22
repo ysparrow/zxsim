@@ -2,7 +2,14 @@
 #include "beta_internal.h"
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
+#include <ctype.h>
+
+/* Portable case-insensitive compare (strcasecmp is not available on MSVC). */
+static int zx_strcasecmp(const char *a, const char *b)
+{
+    while (*a && tolower((unsigned char)*a) == tolower((unsigned char)*b)) { a++; b++; }
+    return tolower((unsigned char)*a) - tolower((unsigned char)*b);
+}
 
 ZXBeta *zx_beta_create(void)
 {
@@ -35,7 +42,7 @@ static int has_ext(const char *name, const char *ext)
     if (!name) return 0;
     size_t n = strlen(name), e = strlen(ext);
     if (n < e) return 0;
-    return strcasecmp(name + n - e, ext) == 0;
+    return zx_strcasecmp(name + n - e, ext) == 0;
 }
 
 int zx_beta_insert(ZXBeta *b, int drive, const uint8_t *data, size_t len,
@@ -49,7 +56,7 @@ int zx_beta_insert(ZXBeta *b, int drive, const uint8_t *data, size_t len,
     Disk *d;
     if (len >= 8 && memcmp(data, "SINCLAIR", 8) == 0)
         d = zb_disk_from_scl(data, len, b->interleave, err, errlen);
-    else if (has_ext(filename_hint, "scl") || (filename_hint && !strcasecmp(filename_hint, "scl")))
+    else if (has_ext(filename_hint, "scl") || (filename_hint && !zx_strcasecmp(filename_hint, "scl")))
         d = zb_disk_from_scl(data, len, b->interleave, err, errlen);
     else
         d = zb_disk_from_trd(data, len, b->interleave, err, errlen);

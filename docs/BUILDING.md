@@ -69,3 +69,70 @@ The expected MD5 is `0c42e3b9ab8dd91ea096f1d0c07c55e5`. If the app can't find `4
 - **No sound:** check **Machine → Mute** (⇧⌘M). The audio output device is picked when the app starts; if you change devices while it runs, restart the app.
 - **Choppy or too fast:** use a release build. Make sure Turbo (⇧⌘T) is off and Tab is not held.
 - **Debug log:** set `ZXSIM_DEBUG=1` to print the frame rate, audio buffer level and frame timing every second.
+
+# Windows and Linux (CMake)
+
+The portable front end (`desktop/`, C++17 with SDL3, Dear ImGui and OpenGL 3.3) and the portable `zxrun` (`tools/zxrun-cli`) are built with CMake. The C core is the same code that the Swift app uses. SDL3, Dear ImGui, nlohmann/json and doctest are downloaded by CMake at configure time (pinned tags, see `cmake/Dependencies.cmake`), so the first configure needs internet access. No vcpkg or other package manager is needed.
+
+Presets in `CMakePresets.json`: `windows-msvc`, `linux-gcc`, `macos-clang`. They use Ninja Multi-Config and build into `out/build/<preset>/`. Build presets are `<preset>-debug` and `<preset>-release`, test presets likewise.
+
+Options: `-DZX_BUILD_APP=OFF` (core + tools only), `-DZX_BUILD_TOOLS=OFF`, `-DZX_BUILD_TESTS=OFF`, `-DZXSIM_CONSOLE=ON` (Windows: console subsystem, so logs show in the terminal).
+
+## Windows
+
+Requirements: Windows 10/11 x64, a GPU driver with OpenGL 3.3, and these tools. With winget:
+
+```powershell
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install Kitware.CMake
+winget install Ninja-build.Ninja
+```
+
+Visual Studio 2022 Build Tools with the **Desktop development with C++** workload is enough; the full IDE works too. CMake 3.25 or later and Git are required. (The Visual Studio installer's CMake and Ninja also work if you start from its Developer PowerShell.)
+
+Open **Developer PowerShell for VS 2022** (or run `VsDevCmd.bat -arch=x64`), so that `cl` is on the path, then:
+
+```powershell
+git clone <repo> zxsim; cd zxsim
+cmake --preset windows-msvc
+cmake --build --preset windows-msvc-release
+ctest --preset windows-msvc-release           # core tests (about 20 s)
+cpack --config out\build\windows-msvc\CPackConfig.cmake -C Release   # zip package
+```
+
+Outputs, in `out\build\windows-msvc\`:
+
+| Path | What |
+|---|---|
+| `desktop\Release\ZXSim.exe` | the emulator; `shaders\` is copied next to it after each build |
+| `tools\zxrun-cli\Release\zxrun.exe`, `pnghash.exe` | headless runner and the PNG hash helper used by the golden check |
+| `package\ZXSim-<version>-win64.zip` | `ZXSim.exe`, `zxrun.exe`, `shaders\`, `roms\48.rom`, `docs\` |
+
+The build is a single static `.exe` (SDL3 is linked statically), so the zip needs no DLLs or runtime installers. Run `cmake --install out\build\windows-msvc --config Release --prefix <dir>` to get the same layout in a folder. To run from the repository during development: `out\build\windows-msvc\desktop\Release\ZXSim.exe [file]`.
+
+**ROMs on Windows.** `48.rom` is looked for in this order: `%ZXSIM_ROM%` → `%APPDATA%\ZXSim\48.rom` → next to the exe → `roms\48.rom` next to the exe, or in a parent folder of the exe or the current folder (so the build tree inside the repository finds `roms\48.rom`). `trdos.rom` is looked for in the same places except the environment variable. If nothing is found, the app asks for a file and copies it to `%APPDATA%\ZXSim\`. See [ROMs](#roms) for where to get the TR-DOS ROM.
+
+Debug builds (`windows-msvc-debug`) are slow; play with Release. The Release build uses the GUI subsystem, so there is no console window; use `ZXSIM_LOG=file.txt` or a `-DZXSIM_CONSOLE=ON` build to see the log.
+
+## Linux
+
+Tested configuration: GCC 11 or later (or Clang), CMake 3.25 or later, Ninja. On Debian/Ubuntu:
+
+```sh
+sudo apt-get install build-essential cmake ninja-build git \
+  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libwayland-dev \
+  libxkbcommon-dev libegl1-mesa-dev libgl1-mesa-dev libasound2-dev libpulse-dev \
+  libpipewire-0.3-dev libdbus-1-dev libudev-dev
+cmake --preset linux-gcc
+cmake --build --preset linux-gcc-release
+ctest --preset linux-gcc-release
+out/build/linux-gcc/desktop/Release/ZXSim [file]
+```
+
+SDL3 is built from source with X11, Wayland, PulseAudio, PipeWire and ALSA support when those packages are present, and picks one at run time. `cpack --config out/build/linux-gcc/CPackConfig.cmake -C Release` makes a `ZXSim-<version>-linux-<arch>.tar.gz`. `cmake --install out/build/linux-gcc --config Release --prefix ~/.local` installs `bin/ZXSim`, `bin/zxrun`, `share/zxsim/{shaders,roms}`, `share/applications/zxsim.desktop`, and the icon; the app finds `share/zxsim` relative to the binary. Settings and states go to `~/.local/share/ZXSim/` (the XDG data folder).
+
+On macOS the same presets (`macos-clang`) build the portable front end next to the Swift app; this is used for cross-checking, and the Swift app remains the Mac product.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` builds and tests on Windows (MSVC), Ubuntu (GCC) and macOS. Each job runs the core tests and the [golden check](TESTING.md#golden-check); Windows and Linux upload the packages as artifacts, and macOS also runs `swift build`/`swift test`.

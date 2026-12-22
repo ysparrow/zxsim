@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - name: Cache FetchContent (SDL3, ImGui, json, doctest)
+        uses: actions/cache@v4
+        with:
+          path: out/build/windows-msvc/_deps
+          key: deps-windows-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Configure
+        run: cmake --preset windows-msvc
+      - name: Build
+        run: cmake --build --preset windows-msvc-release
+      - name: Test
+        run: ctest --preset windows-msvc-release
+      - name: Golden check
+        shell: pwsh
+        run: scripts/golden.ps1 -ZxRun out/build/windows-msvc/tools/zxrun-cli/Release/zxrun.exe
+      - name: Package (zip)
+        run: cpack --config out/build/windows-msvc/CPackConfig.cmake -C Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZXSim-win64
+          path: out/build/windows-msvc/package/ZXSim-*-win64.zip
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL3 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxss-dev libwayland-dev libxkbcommon-dev libegl1-mesa-dev libgl1-mesa-dev libasound2-dev \
+            libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev
+      - name: Cache FetchContent (SDL3, ImGui, json, doctest)
+        uses: actions/cache@v4
+        with:
+          path: out/build/linux-gcc/_deps
+          key: deps-linux-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Configure
+        run: cmake --preset linux-gcc
+      - name: Build
+        run: cmake --build --preset linux-gcc-release
+      - name: Test
+        run: ctest --preset linux-gcc-release
+      - name: Golden check
+        run: bash scripts/golden.sh out/build/linux-gcc/tools/zxrun-cli/Release/zxrun
+      - name: Package (tar.gz)
+        run: cpack --config out/build/linux-gcc/CPackConfig.cmake -C Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZXSim-linux
+          path: out/build/linux-gcc/package/ZXSim-*.tar.gz
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift build and test
+        run: |
+          swift build
+          swift test
+      - name: Swift zxrun golden check (cross-compiler check against the Windows-made hashes)
+        run: |
+          swift build -c release --product zxrun
+          bash scripts/golden.sh .build/release/zxrun
+      - name: Cache FetchContent (SDL3, ImGui, json, doctest)
+        uses: actions/cache@v4
+        with:
+          path: out/build/macos-clang/_deps
+          key: deps-macos-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: CMake build (core, tests, zxrun-cli, desktop app)
+        run: |
+          cmake --preset macos-clang
+          cmake --build --preset macos-clang-release
+          ctest --preset macos-clang-release
+      - name: zxrun-cli golden check
+        run: bash scripts/golden.sh out/build/macos-clang/tools/zxrun-cli/Release/zxrun

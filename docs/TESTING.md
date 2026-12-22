@@ -61,3 +61,65 @@ Example:
 ```sh
 ZXSIM_PRESET=pal ZXSIM_SNAPSHOT=/tmp/pal.png ZXSIM_SNAPSHOT_AFTER=3 .build/release/ZXSim exolon.z80
 ```
+
+# Core tests with CTest (Windows, Linux, macOS)
+
+`Tests/c/` (C++17, [doctest](https://github.com/doctest/doctest)) ports the high-value Swift suites so the C core can be tested without Swift. There is one executable per module, run by CTest. The Swift suites above remain the full reference on the Mac.
+
+```sh
+cmake --preset windows-msvc                    # or linux-gcc, macos-clang
+cmake --build --preset windows-msvc-release
+ctest --preset windows-msvc-release            # about 15 s
+```
+
+| Test | Module | Covers |
+|---|---|---|
+| `z80_tests` | `Sources/Z80` | unit tests, the FUSE vectors, zexdoc/zexall (opt-in), speed |
+| `zxtape_tests` | `Sources/ZXTape` | TAP/TZX/WAV/CSW decoding, tape state, tape writer |
+| `zxbeta_tests` | `Sources/ZXBeta` | WD1793 FDC and TRD/SCL images, image state |
+| `zxmachine_tests` | `Sources/ZXMachine` | boot screen, keyboard, Kempston, `.z80`, media loading, tape recording, save states |
+| `state_store_tests` | `desktop/` | the States folder and state codec of the desktop app (no window needed) |
+
+Opt-in and optional tests (set the variable in the environment, for example `$env:ZEXALL=1` in PowerShell):
+- `ZEXALL=1` runs zexdoc and zexall (minutes).
+- `ZXSLOW=1` runs the long machine tests.
+- Tests that need `roms/trdos.rom` or `games/` skip themselves when the file is missing.
+
+Run one executable directly for details: `out\build\windows-msvc\Tests\c\Release\zxmachine_tests.exe -tc="*boot*"` (doctest options such as `-ltc` list the cases). Tests run with the repository root as the working directory. `-DZX_BUILD_TESTS=OFF` skips them.
+
+## Golden check
+
+`scripts/golden.ps1` (Windows) and `scripts/golden.sh` (Linux, macOS) run `zxrun` over the scenarios in `scripts/golden-scenarios.txt` and compare SHA-256 hashes of every output with `Tests/golden/golden.sha256`: screenshots (by decoded pixels), `.z80` exports, WAV audio, saved tapes, screen text and state round trips. Since the hashes were produced on one platform and compared on others, a match proves that MSVC, GCC and clang give the same emulation. Details and the regeneration procedure are in [Tests/golden/README.md](../Tests/golden/README.md).
+
+```powershell
+scripts\golden.ps1 -ZxRun out\build\windows-msvc\tools\zxrun-cli\Release\zxrun.exe
+```
+```sh
+scripts/golden.sh .build/release/zxrun        # Swift zxrun on the Mac: the cross-compiler check
+scripts/golden.sh out/build/linux-gcc/tools/zxrun-cli/Release/zxrun
+```
+
+## Desktop app test hooks
+
+The desktop app has the same hooks as the Mac app (the table above: `ZXSIM_SNAPSHOT`, `ZXSIM_SNAPSHOT_AFTER`, `ZXSIM_PRESET`, `ZXSIM_GLARE`, `ZXSIM_ROM`, `ZXSIM_ALLOW_NO_ROM`, `ZXSIM_NO_AUDIO`, `ZXSIM_DEBUG`, `ZXSIM_STATES_DIR`, the quick save/load, States snapshot and auto-save/resume hooks) plus:
+
+| Variable | Effect |
+|---|---|
+| `ZXSIM_SNAPSHOT_UI=1` | include the ImGui windows and menu in the `ZXSIM_SNAPSHOT` picture |
+| `ZXSIM_EXIT_AFTER=s` | quit after s seconds |
+| `ZXSIM_LOG=file` | write the log to a file (the Windows exe has no console) |
+| `ZXSIM_TYPE="frame:text"` | type keys from an emulator frame (`zxrun --type` syntax) |
+| `ZXSIM_SHOW=keyboard,blocks` | open the on-screen keyboard / tape block list at start |
+| `ZXSIM_SETTINGS=1`, `ZXSIM_MANAGER=1` | open the Display Settings / Manage Profiles windows |
+| `ZXSIM_CLICK="frame:x:y;..."` | synthetic left clicks at window points |
+| `ZXSIM_INSERT_DISK="B:file.trd"`, `ZXSIM_SAVE_DISK="A:out.trd"` | insert a disk at start; export a drive at exit |
+| `ZXSIM_RECORD_ARM=1` | arm Tape → Record Tape Output |
+| `ZXSIM_SAVE_RECORDED=f.tap\|f.tzx`, `ZXSIM_APPEND_RECORDED=f.tap\|f.tzx` | at exit save / append the recorded tape |
+| `ZXSIM_RESTORE_WINDOW=1` | with the hooks, still use the remembered window geometry (otherwise the default size) |
+
+The Windows exe uses the GUI subsystem and returns at once from a shell, so wait for it: `Start-Process ZXSim.exe -Wait`. Example:
+
+```powershell
+$env:ZXSIM_PRESET="pal"; $env:ZXSIM_SNAPSHOT="pal.png"; $env:ZXSIM_SNAPSHOT_AFTER="3"
+Start-Process .\ZXSim.exe -Wait
+```

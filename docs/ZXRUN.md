@@ -137,3 +137,19 @@ Save a complete state (the app opens it too), then continue it:
 zxrun --auto-load --load games/Exolon.tap.zip --frames 600 --save-state 600:exolon.zxstate
 zxrun --load exolon.zxstate --frames 300 --shot 300:later.png
 ```
+
+## Portable build (zxrun.exe on Windows, Linux)
+
+`tools/zxrun-cli/main.cpp` is a C++17 port with the same options, defaults and output as the Swift `zxrun`. It is built by the CMake project (see [BUILDING.md](BUILDING.md#windows-and-linux-cmake)) and installed as `zxrun` / `zxrun.exe`; the Windows zip contains it. Usage is the same:
+
+```powershell
+zxrun.exe --load testdata\tap\BorderTrix.tap --auto-load --frames 600 --shot 600:border.png
+```
+
+Differences:
+- PNGs are written with stb_image_write, so the file bytes differ from the Mac's (ImageIO). The decoded pixels are identical; the golden check compares pixels for that reason.
+- File names and arguments are UTF-8 on every platform. On Windows the arguments are read from the wide command line and stdout/stderr are written without CRLF translation, so text output (`--text`, `--tape-info`) is byte for byte what the Mac prints.
+- The default ROM paths (`roms/48.rom`, `roms/trdos.rom`) are relative to the current folder, as on the Mac; run it from the repository root or pass `--rom` and `--trdos`.
+- Speed depends on the compiler and CPU; there is no fixed "60×" figure.
+
+[`scripts/golden.sh`](../Tests/golden/README.md) and `scripts/golden.ps1` run both tools over the same scenarios to prove that they agree.

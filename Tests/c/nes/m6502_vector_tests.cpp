@@ -82,6 +82,13 @@ TEST_CASE("per-cycle vectors for all 256 opcodes") {
         want.resize(3);
       }
 
+      if (op == 0xAB) {
+        // LXA: the vectors use the magic constant 0xEE; consoles (blargg's
+        // instr_test-v5) behave as 0xFF, which makes A = X = operand.
+        out.a = out.x = want[1].value;
+        out.p = (uint8_t)((in.p & ~(M6502_N | M6502_Z)) | (out.a & 0x80) | (out.a ? 0 : M6502_Z));
+      }
+
       std::string why;
       if (bus.log != want) why = "cycles got" + m65t::show(bus.log) + " want" + m65t::show(want);
       if (c.pc != out.pc || c.s != out.s || c.a != out.a || c.x != out.x || c.y != out.y || c.p != out.p)

@@ -14,8 +14,10 @@
 #define VEC_RESET 0xFFFC
 #define VEC_IRQ   0xFFFE
 
-/* Magic constant of the unstable ANE and LXA opcodes. */
-#define MAGIC 0xEE
+/* Magic constants of the unstable ANE and LXA opcodes. LXA: blargg's
+ * instr_test-v5, verified on consoles, needs 0xFF (A = X = operand). */
+#define ANE_MAGIC 0xEE
+#define LXA_MAGIC 0xFF
 
 /* ------------------------------------------------------------- bus cycles */
 /* Sampled at the end of every cycle: NMI edge detector, IRQ level. */
@@ -182,8 +184,8 @@ static inline void axs(M6502 *c, uint8_t v) {
 }
 
 /* unstable opcodes */
-static inline void ane(M6502 *c, uint8_t v) { c->a = nz(c, (uint8_t)((c->a | MAGIC) & c->x & v)); }
-static inline void lxa(M6502 *c, uint8_t v) { lax(c, (uint8_t)((c->a | MAGIC) & v)); }
+static inline void ane(M6502 *c, uint8_t v) { c->a = nz(c, (uint8_t)((c->a | ANE_MAGIC) & c->x & v)); }
+static inline void lxa(M6502 *c, uint8_t v) { lax(c, (uint8_t)((c->a | LXA_MAGIC) & v)); }
 static inline void las(M6502 *c, uint8_t v) {
     c->s = (uint8_t)(c->s & v);
     c->a = c->x = nz(c, c->s);

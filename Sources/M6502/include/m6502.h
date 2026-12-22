@@ -20,7 +20,7 @@
  *
  * All 256 opcodes are implemented: official, stable unofficial, the unstable
  * ones (SHA, SHX, SHY, TAS, LAS, ANE, LXA) with commonly observed behaviour
- * (magic constant 0xEE for ANE and LXA), and KIL, which sets `jammed`.
+ * (magic constant 0xEE for ANE, 0xFF for LXA), and KIL, which sets `jammed`.
  * D is stored but ADC/SBC ignore it. No globals: instances may coexist.
  */
 #ifndef M6502_H

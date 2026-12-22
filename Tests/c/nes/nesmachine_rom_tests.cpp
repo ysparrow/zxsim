@@ -28,8 +28,6 @@ struct RomCase {
 };
 
 const char* const APU = "needs the APU (frame counter, DMC, IRQs): the APU is still a stub";
-const char* const LXA =
-    "ATX/LXA #imm ($AB): this ROM expects magic constant $FF, the CPU contract (m6502.h) specifies $EE";
 
 std::vector<RomCase> cases() {
   std::vector<RomCase> v;
@@ -52,6 +50,8 @@ std::vector<RomCase> cases() {
   add("instr_misc/rom_singles/", {"01-abs_x_wrap", "02-branch_wrap", "03-dummy_reads"}, Judge::Blargg, 2000);
   add("cpu_reset/", {"ram_after_reset", "registers"}, Judge::Blargg, 1200);
   add("cpu_exec_space/", {"test_cpu_exec_space_apu", "test_cpu_exec_space_ppuio"}, Judge::Blargg, 2000);
+  add("instr_test-v5/rom_singles/", {"03-immediate"}, Judge::Blargg, 2000);
+  add("instr_test-v5/", {"all_instrs"}, Judge::Blargg, 4000);
   add("cpu_interrupts_v2/rom_singles/", {"2-nmi_and_brk"}, Judge::Blargg, 2000);
   add("ppu_vbl_nmi/rom_singles/",
       {"01-vbl_basics", "02-vbl_set_time", "03-vbl_clear_time", "04-nmi_control", "05-nmi_timing", "06-suppression",
@@ -95,8 +95,6 @@ std::vector<RomCase> cases() {
     c.path = path; c.frames = frames; c.expected_fail = why;
     v.push_back(c);
   };
-  fails("instr_test-v5/rom_singles/03-immediate.nes", LXA, 2000);
-  fails("instr_test-v5/all_instrs.nes", LXA, 2000);
   fails("instr_misc/rom_singles/04-dummy_reads_apu.nes", APU, 1500);
   fails("instr_misc/instr_misc.nes", APU, 1500);
   fails("cpu_interrupts_v2/rom_singles/1-cli_latency.nes", APU, 600);

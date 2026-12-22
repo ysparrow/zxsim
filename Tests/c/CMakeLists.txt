@@ -4,7 +4,7 @@ zx_fetch_doctest()
 set(ZX_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 function(zx_add_test_suite name)
-  cmake_parse_arguments(A "" "LIB" "SOURCES" ${ARGN})
+  cmake_parse_arguments(A "" "LIB" "SOURCES;ARGS" ${ARGN})
   add_executable(${name} ${A_SOURCES} ${ZX_TEST_DIR}/test_main.cpp)
   target_link_libraries(${name} PRIVATE ${A_LIB} doctest::doctest)
   target_include_directories(${name} PRIVATE ${ZX_TEST_DIR})
@@ -16,7 +16,7 @@ function(zx_add_test_suite name)
     target_compile_options(${name} PRIVATE -Wall)
   endif()
   set_target_properties(${name} PROPERTIES FOLDER tests)
-  add_test(NAME ${name} COMMAND ${name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  add_test(NAME ${name} COMMAND ${name} ${A_ARGS} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
   set_tests_properties(${name} PROPERTIES TIMEOUT 1800)
 endfunction()
 
@@ -31,3 +31,15 @@ zx_add_test_suite(zxtape_tests LIB zx::zxtape
 
 zx_add_test_suite(zxbeta_tests LIB zx::zxbeta
   SOURCES beta/beta_fdc_tests.cpp beta/beta_image_state_tests.cpp)
+
+# The NES tests that need downloaded data (scripts/fetch-nes-tests.sh) get their
+# own ctest entries, so that without the data they show up as "Skipped".
+zx_add_test_suite(m6502_tests LIB zx::m6502
+  SOURCES nes/m6502_unit_tests.cpp nes/m6502_nestest_tests.cpp nes/m6502_vector_tests.cpp
+  ARGS --test-suite-exclude=nestest,vectors)
+foreach(data nestest vectors)
+  add_test(NAME m6502_${data}_tests COMMAND m6502_tests --test-suite=${data}
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  set_tests_properties(m6502_${data}_tests PROPERTIES TIMEOUT 1800
+    SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")
+endforeach()

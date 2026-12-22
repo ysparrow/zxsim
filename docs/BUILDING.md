@@ -22,7 +22,8 @@ Debug builds are much slower; the emulator runs best in release. Release runs at
 
 - `ZXSim`: the macOS app (`Sources/ZXSim`).
 - `zxrun`: headless command-line runner (`Sources/zxrun`); see [ZXRUN.md](ZXRUN.md).
-- Libraries, C targets: `Z80`, `ZXTape`, `ZXBeta`, `ZXMachine`; see [ARCHITECTURE.md](ARCHITECTURE.md).
+- `nesrun`: headless NES runner (`tools/nesrun`); see [NESRUN.md](NESRUN.md).
+- Libraries, C targets: `Z80`, `ZXArchive`, `ZXTape`, `ZXBeta`, `ZXMachine`, `M6502`, `NESMachine`; see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Building a double-clickable app
 
@@ -130,6 +131,8 @@ out/build/linux-gcc/desktop/Release/ZXSim [file]
 ```
 
 SDL3 is built from source with X11, Wayland, PulseAudio, PipeWire and ALSA support when those packages are present, and picks one at run time. `cpack --config out/build/linux-gcc/CPackConfig.cmake -C Release` makes a `ZXSim-<version>-linux-<arch>.tar.gz`. `cmake --install out/build/linux-gcc --config Release --prefix ~/.local` installs `bin/ZXSim`, `bin/zxrun`, `share/zxsim/{shaders,roms}`, `share/applications/zxsim.desktop`, and the icon; the app finds `share/zxsim` relative to the binary. Settings and states go to `~/.local/share/ZXSim/` (the XDG data folder).
+
+The CMake build also has the NES core, its tests and `nesrun`. The desktop app for Windows and Linux does not run NES games yet. No NES ROMs are included.
 
 On macOS the same presets (`macos-clang`) build the portable front end next to the Swift app; this is used for cross-checking, and the Swift app remains the Mac product.
 

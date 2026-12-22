@@ -93,8 +93,8 @@ Portable C++17 port of `Sources/zxrun/main.swift` with the same options and outp
 - `machine.c`: CPU bus, open bus, controllers, clocks, public API. A CPU cycle is 12/16/15 master clocks and a PPU dot 4/5/5 (NTSC/PAL/Dendy). Every CPU bus callback runs the PPU up to the access point, performs the access, then runs it to the end of the cycle.
 - `ppu.c`: dot-by-dot PPU with the real fetch pipeline, sprite evaluation and address bus.
 - `dma.c`: OAM DMA (DMC DMA goes here too). `apu.c`: stub that produces silence.
-- `cart.c`: iNES / NES 2.0 / zip loading, region detection, bank helpers. `mappers.c` and one `mapperNNN.c` per family (0, 1, 2, 3 so far): a `const NESMapperOps` table each, listed in `nes_internal.h`.
-- `colour.c`: composite signal levels and the decoded palette. `state.c`: save states, not implemented yet.
+- `cart.c`: iNES / NES 2.0 / zip loading, region detection, bank helpers. `mappers.c` and one `mapperNNN.c` per family (the list is in [EMULATION.md](EMULATION.md#cartridges)): a `const NESMapperOps` table each, listed in `nes_internal.h`.
+- `colour.c`: composite signal levels and the decoded palette. `state.c`: save states (`.nesstate`); see [EMULATION.md](EMULATION.md#save-states-nesstate).
 
 All emulation state is plain data in `nes_internal.h`. Tests: `Tests/c/nes` (`nesmachine_tests` with ROMs built in code; `nesmachine_testroms_tests` over the downloaded test ROMs, with a named list of expected failures).
 

@@ -641,16 +641,24 @@ func elektron() -> Skin {
     let white: UInt32 = 0xE9E6E0
     var labels: [Label] = [Label(text: "I", x: 1955, y: 200, size: 17, colour: white, tracking: 0)]
     l += [Layer(shape: .arc(1955, 200, 12, width: 3, reach: .pi), material: .plastic(white))]
-    // Ruby push buttons with a flat face and a narrow polished edge; the chosen programme glows.
+    // Ruby push buttons: a dark glossy rim around a cylindrical recess with a flat, lighter
+    // bottom, whose turned surface gives a sheen across it. The chosen programme glows.
     for i in 0..<8 {
-        let x = 1619 + Float(i) * 49.5, y: Float = 299
-        let core = rgb(i == 0 ? 0xFF3E2C : 0x8A0F1E), edge = rgb(i == 0 ? 0xD42A1E : 0x64091A)
-        // Flat, so only the faint light from inside varies over the face.
-        let ruby = Material(colour: { p in mix(core, edge, smooth(3, 14, len(p - V2(x, y)))) }, spec: 0.10, gloss: 50, glow: i == 0 ? 0.7 : 0.10)
-        let side = Material.plastic(i == 0 ? 0xB0241A : 0x4A0712, spec: 0.35, gloss: 60, grain: 0)
-        l += [Layer(shape: .circle(x, y, 18), material: void),
-              Layer(shape: .circle(x, y, 16.5), material: side, bevel: 3.2, slope: 1.3, power: 0.3),
-              Layer(shape: .circle(x, y, 13.3), material: ruby)]
+        let x = 1619 + Float(i) * 49.5, y: Float = 299, lit = i == 0
+        let floor = rgb(lit ? 0xFF3A28 : 0x7E1020), sheen = rgb(lit ? 0xFF8A70 : 0xC03444)
+        let bottom = Material(colour: { p in
+            let q = p - V2(x, y), along = abs(q.x * 0.707 - q.y * 0.707) / max(len(q), 0.5)
+            return mix(floor, sheen, 0.55 * powf(along, 10))
+        }, spec: 0.05, gloss: 30, glow: lit ? 0.75 : 0.12)
+        let rim = Material(colour: { _ in rgb(lit ? 0x9A1410 : 0x3C0610) }, spec: 0.16, gloss: 60, glow: lit ? 0.25 : 0)
+        let glint = Material.lamp(lit ? 0xFFE0D8 : 0xE6CDD4, 0.2)
+        l += [Layer(shape: .circle(x, y, 20.5), material: dark, bevel: 2.5, slope: -0.8),
+              Layer(shape: .circle(x, y, 17.8), material: void),
+              Layer(shape: .circle(x, y, 17), material: rim, bevel: 6, slope: 1),
+              Layer(shape: .circle(x, y, 11.4), material: .plastic(lit ? 0x6A0C0A : 0x1C0207, spec: 0.12, gloss: 50, grain: 0), bevel: 2, slope: -1.2),
+              Layer(shape: .circle(x, y, 10), material: bottom, inner: lit ? 0.35 : 0.65, innerSize: 6),
+              Layer(shape: .pointer(x + 8.8, y - 11, from: -2, to: 2, width: 2.3, angle: 2.25), material: glint),
+              Layer(shape: .pointer(x - 7.8, y + 8, from: -2, to: 2, width: 2, angle: 2.25), material: glint)]
         labels.append(Label(text: String(i + 1), x: x, y: 264, size: 19, colour: white, tracking: 0))
     }
     // The volume is almost at its minimum.
@@ -680,26 +688,32 @@ func elektron() -> Skin {
     for (i, c) in [UInt32(0xE0402C), 0x9CC04A, 0x6CB8E0].enumerated() {
         l += [Layer(shape: .box(Rect(1602 + Float(i) * 31, 525, 25, 9), 3), material: .plastic(c, spec: 0.15))]
     }
-    labels += [Label(text: "электрон", x: 1868, y: 502, size: 37, colour: 0xF2EFEA, tracking: 1), Label(text: "Ц-380 Д", x: 1909, y: 537, size: 19, colour: 0xF2EFEA, tracking: 1.5)]
+    labels += [Label(text: "Електрон", x: 1868, y: 502, size: 37, colour: 0xF2EFEA, tracking: 1), Label(text: "Ц-380 Д", x: 1909, y: 537, size: 19, colour: 0xF2EFEA, tracking: 1.5)]
     // Louvres over the loudspeaker.
     let pitch: Float = 608 / 32
     for i in 0..<32 { l += [Layer(shape: .box(Rect(x0, 570 + Float(i) * pitch, cw, pitch - 5), 2), material: dark, bevel: 5, slope: 0.9)] }
-    // Two 5-pin DIN sockets at the bottom of a bore: metal shell with its key at the bottom,
-    // contacts on a half circle. The rim of the bore shades everything in it.
+    // Two 5-pin DIN sockets at the bottom of a bore: a nickel shell, a dark gap and a black insert
+    // with a notch for the key. A contact is a round hole with a slit through it, in line with the
+    // centre, and the tips of its two springs shine at the ends of the slit. The contacts are on a
+    // half circle on the left socket, and like the five of a die on the right.
     for x in [Float(1842), 1938] {
-        let y: Float = 1232, tin = Material.chrome(0x8E8B86)
-        l += [Layer(shape: .circle(x, y, 32), material: front, bevel: 3, slope: -1.2),
-              Layer(shape: .circle(x, y, 30), material: .plastic(0x4A3E36, spec: 0.06), bevel: 5, slope: -1.6, power: 0.3, inner: 0.9, innerSize: 16),
-              Layer(shape: .circle(x, y + 1, 25), material: void),
-              Layer(shape: .circle(x, y + 1, 24), material: tin, bevel: 3, slope: 0.7, inner: 0.85, innerSize: 20),
-              Layer(shape: .circle(x, y + 1, 21), material: void),
-              Layer(shape: .circle(x, y + 1, 20.3), material: .plastic(0x1A181A, spec: 0.10, gloss: 30), inner: 0.9, innerSize: 18),
-              Layer(shape: .box(Rect(x - 4, y + 14.5, 8, 9), 1.5), material: void),
-              Layer(shape: .box(Rect(x - 2.6, y + 16.5, 5.2, 7.5), 1), material: tin, bevel: 1.5, slope: 0.7)]
-        for k in 0..<5 {
-            let a = Float(k) * .pi / 4, c = V2(x - cosf(a) * 12.4, y + 2 - sinf(a) * 12.4)
-            l += [Layer(shape: .circle(c.x, c.y, 3.6), material: void),
-                  Layer(shape: .arc(c.x, c.y, 2.3, width: 1.2, reach: 2.5), material: .chrome(0x9C978C))]
+        let y: Float = 1232, cy = y + 2
+        l += [Layer(shape: .circle(x, y, 32), material: front, bevel: 4, slope: -1.5),
+              Layer(shape: .circle(x, y, 30), material: .plastic(0x4A3E36, spec: 0.06), bevel: 8, slope: -1.8, power: 0.3, inner: 1, innerSize: 20),
+              Layer(shape: .circle(x, cy, 24), material: void),
+              Layer(shape: .circle(x, cy, 23.4), material: .chrome(0xBDB9B2), bevel: 2, slope: 0.6, inner: 0.75, innerSize: 18),
+              Layer(shape: .circle(x, cy, 21.4), material: void),
+              Layer(shape: .circle(x, cy, 18.9), material: .plastic(0x2E2C30, spec: 0.08, gloss: 20, grain: 0.05), bevel: 1.2, slope: 0.6, inner: 0.8, innerSize: 18),
+              Layer(shape: .box(Rect(x - 3.6, cy + 13.6, 7.2, 7), 0.8), material: void)]
+        let halfCircle = (0..<5).map { k in let a = Float(k) * .pi / 4; return V2(-cosf(a) * 11.4, -sinf(a) * 11.4) }
+        let die = [V2(-8, -8), V2(8, -8), V2(0, 0), V2(-8, 8), V2(8, 8)]
+        for offset in x < 1900 ? halfCircle : die {
+            let c = V2(x, cy) + offset, angle = len(offset) > 0 ? atan2f(offset.x, -offset.y) : 0
+            l += [Layer(shape: .circle(c.x, c.y, 2.8), material: void),
+                  Layer(shape: .pointer(c.x, c.y, from: -4.9, to: 4.9, width: 2, angle: angle), material: void)]
+            for turn in [Float(0), .pi] {
+                l += [Layer(shape: .pointer(c.x, c.y, from: 3.3, to: 4.4, width: 1.1, angle: angle + turn), material: .lamp(0x857F74, 0.03))]
+            }
         }
     }
     return Skin(id: "elektron-c380d", title: "Електрон Ц-380Д (1980s)", width: 2048, height: H, opening: o, radius: 66, bulge: 0.05, layers: l, labels: labels)

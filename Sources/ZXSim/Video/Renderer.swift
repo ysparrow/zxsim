@@ -3,6 +3,19 @@ import Metal
 import MetalKit
 import QuartzCore
 
+/// GPU time of the command buffers since the last `take` (ZXSIM_DEBUG).
+final class GPUTimes: @unchecked Sendable {
+    private let lock = UnfairLock()
+    private var sum = 0.0, count = 0
+    func add(_ t: Double) { lock.withLock { sum += t; count += 1 } }
+    func take() -> Double {
+        lock.withLock {
+            defer { sum = 0; count = 0 }
+            return count > 0 ? sum / Double(count) : 0
+        }
+    }
+}
+
 /// Metal renderer. Raw path: index texture -> palette -> drawable. CRT path:
 /// frame pass (per emulated frame) -> blend -> bloom blur -> display pass (per refresh).
 @MainActor
@@ -26,6 +39,9 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     private var rawPipe: MTLRenderPipelineState?
     private var framePipe: MTLRenderPipelineState?
+    private var nesFramePipe: MTLRenderPipelineState?
+    private var nesTables: [Int: MTLBuffer] = [:]          // signal table per region
+    private var nesKernels: (key: [Float], kernels: NESComposite.Kernels)?
     private var blendPipe: MTLRenderPipelineState?
     private var blurPipe: MTLRenderPipelineState?
     private var displayPipe: MTLRenderPipelineState?
@@ -78,6 +94,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     var onSnapshotSaved: (() -> Void)?
 
     // Stats
+    let gpuTimes = GPUTimes()
     private(set) var dtMin = 1.0, dtMax = 0.0, alphaMin: Float = 1, alphaMax: Float = 0
     func resetDebug() { dtMin = 1; dtMax = 0; alphaMin = 1; alphaMax = 0 }
     private(set) var displayFPS = 0.0
@@ -168,6 +185,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         do {
             let lib = try device.makeLibrary(source: src, options: nil)
             framePipe = pipeline(lib, "fs_vs", "frame_fs", .rgba16Float)
+            nesFramePipe = pipeline(lib, "fs_vs", "nes_frame_fs", .rgba16Float)
             blendPipe = pipeline(lib, "fs_vs", "blend_fs", .rgba16Float)
             blurPipe = pipeline(lib, "fs_vs", "blur_fs", .rgba16Float)
             func display(wide: Bool) -> MTLRenderPipelineState? {
@@ -178,7 +196,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
             displayPipe = display(wide: false)
             wideDisplayPipe = display(wide: true)
-            crtAvailable = framePipe != nil && blendPipe != nil && blurPipe != nil && displayPipe != nil && wideDisplayPipe != nil
+            crtAvailable = framePipe != nil && nesFramePipe != nil && blendPipe != nil && blurPipe != nil && displayPipe != nil && wideDisplayPipe != nil
             shaderStatus = crtAvailable ? "CRT shader OK" : "CRT pipeline creation failed"
         } catch {
             shaderStatus = "CRT shader compile failed"
@@ -243,11 +261,11 @@ final class Renderer: NSObject, MTKViewDelegate {
         // Horizontal beam loop: 2 texels at the source resolution; with a wider processed
         // image about 3 sigma (widest beam), at most 6.
         let widest = max(s.hSpot * (glare ? 1.6 : 1), 0.05) * Float(hScale)
-        let hRadius: Float = hScale == 1 ? 2 : min(max((3 * widest).rounded(.up), 2), 6)
+        let hRadius: Float = hScale == 1 ? 2 : min(max((2.5 * widest).rounded(.up), 2), 6)
         let mask = Float(palette().colours.count - 1)
         return [
-            // The Spectrum's PAL model; NES colours are taken as an RGB signal.
-            s.palEnabled && format.kind == .spectrum ? 1 : 0, sigma(s.chromaBandwidthMHz), sigma(s.lumaBandwidthMHz), s.delayLine,
+            // The composite model (frame_fs: the Spectrum's PAL; nes_frame_fs: the NES's signal).
+            s.palEnabled ? 1 : 0, sigma(s.chromaBandwidthMHz), sigma(s.lumaBandwidthMHz), s.delayLine,
             firstFrame ? 0 : s.phosphorDecay, s.crtGamma, s.saturation, s.brightness,
             s.scanlines, s.beamMin, s.beamMax, s.hSpot,
             Float(s.maskType.rawValue), s.maskStrength, s.maskScale, glare ? s.bloom : 0,
@@ -278,7 +296,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         guard inflight.wait(timeout: .now()) == .success else { return }
         guard let cb = queue.makeCommandBuffer() else { inflight.signal(); return }
         let sem = inflight
-        cb.addCompletedHandler { _ in sem.signal() }
+        let times = gpuTimes
+        cb.addCompletedHandler { b in times.add(b.gpuEndTime - b.gpuStartTime); sem.signal() }
 
         let now = CACurrentMediaTime()
         let dtex = drawable.texture
@@ -342,13 +361,69 @@ final class Renderer: NSObject, MTKViewDelegate {
         let pipe: MTLRenderPipelineState?
         switch format.kind {
         case .spectrum: pipe = framePipe
-        case .nes: pipe = framePipe      // until the NES composite pass exists (it will use `signalPhase`)
+        case .nes: pipe = nesFramePipe
         }
         guard let pipe else { return }
         encode(cb, target: target, pipe: pipe, textures: [idxTex[idxCursor], previous]) { enc in
             enc.setFragmentBytes(u, length: u.count * 4, index: 0)
             self.bind(pal, enc, index: 1)
+            if self.format.kind == .nes { self.bindComposite(enc) }
         }
+    }
+
+    /// Signal table and kernels of `nes_frame_fs`.
+    private func bindComposite(_ enc: MTLRenderCommandEncoder) {
+        let region = format.nesRegion
+        let table = nesTables[region] ?? {
+            let t = NESComposite.signalTable(region: region)
+            let b = device.makeBuffer(bytes: t, length: t.count * 4, options: .storageModeShared)!
+            nesTables[region] = b
+            return b
+        }()
+        let key = [Float(region), settings.lumaBandwidthMHz, settings.chromaBandwidthMHz]
+        if nesKernels?.key != key {
+            nesKernels = (key, NESComposite.kernels(region: region, lumaMHz: settings.lumaBandwidthMHz,
+                                                    chromaMHz: settings.chromaBandwidthMHz))
+        }
+        let p = NESComposite.parameters(kernels: nesKernels!.kernels, format: format, phase: signalPhase,
+                                        dotCrawl: settings.dotCrawl)
+        enc.setFragmentBuffer(table, offset: 0, index: 2)
+        enc.setFragmentBytes(p, length: p.count * 4, index: 3)
+    }
+
+    /// Testing aid: one frame through the frame pass alone, without history. Returns the
+    /// linear-light processed image (row by row) and the GPU time.
+    func decodeFrame(_ bytes: UnsafeRawPointer, format f: FrameFormat,
+                     phase: FrameSignalPhase = FrameSignalPhase()) -> (width: Int, pixels: [SIMD4<Float>], gpuSeconds: Double)? {
+        if f != format { setFormat(f) }
+        signalPhase = phase
+        idxCursor = (idxCursor + 1) % 3
+        idxTex[idxCursor].replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: bytes,
+                                  bytesPerRow: W * f.bytesPerPixel)
+        let target = tex(PW, H, .rgba16Float, cpu: false, rt: true)
+        let stride = PW * 8
+        guard let cb = queue.makeCommandBuffer(),
+              let out = device.makeBuffer(length: stride * H, options: .storageModeShared) else { return nil }
+        let u = makeUniforms(rect: SIMD4(0, 0, Float(PW), Float(H)), alpha: 1, firstFrame: true)
+        encodeFramePass(cb, target: target, previous: phos[0], uniforms: u, pal: palette())
+        cb.commit(); cb.waitUntilCompleted()
+        let gpu = cb.gpuEndTime - cb.gpuStartTime
+        guard let cb2 = queue.makeCommandBuffer(), let blit = cb2.makeBlitCommandEncoder() else { return nil }
+        blit.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
+                  sourceSize: MTLSize(width: PW, height: H, depth: 1), to: out, destinationOffset: 0,
+                  destinationBytesPerRow: stride, destinationBytesPerImage: stride * H)
+        blit.endEncoding(); cb2.commit(); cb2.waitUntilCompleted()
+        let half = out.contents().bindMemory(to: UInt16.self, capacity: PW * H * 4)
+        // Half floats by hand: Float16 does not exist on Intel Macs.
+        func float(_ h: UInt16) -> Float {
+            let e = Int(h >> 10 & 31), m = Float(h & 1023)
+            let v: Float = e == 0 ? m * 0x1p-24 : e == 31 ? (m == 0 ? .infinity : .nan) : (1 + m / 1024) * powf(2, Float(e - 15))
+            return h & 0x8000 != 0 ? -v : v
+        }
+        let pixels = (0..<PW * H).map { i in
+            SIMD4(float(half[i * 4]), float(half[i * 4 + 1]), float(half[i * 4 + 2]), float(half[i * 4 + 3]))
+        }
+        return (PW, pixels, gpu)
     }
 
     private func blendAlpha(now: Double) -> Float {

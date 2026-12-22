@@ -45,7 +45,7 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
   - Audio goes through a ring buffer (`Audio/AudioOutput.swift`, AVAudioEngine). Its fill level paces emulation at the machine's frame rate (50.08 Hz for the Spectrum).
 - **Rendering:** `Video/Renderer.swift` uses Metal; `Resources/CRT.metal` is compiled at run time. The passes are:
   - palette;
-  - PAL composite low-pass, at the 7 MHz pixel clock;
+  - PAL composite low-pass, at the 7 MHz pixel clock (Spectrum, `frame_fs`), or the NES composite decoder (`nes_frame_fs`, below);
   - phosphor persistence, per emulated frame;
   - frame blending to the display rate;
   - bloom;
@@ -53,6 +53,8 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
 
   Textures follow the frame's `FrameFormat`. The processed image can be wider than the source (`hScale`, 2 for the NES); beam widths and jitter stay in source pixels. Frame blending is skipped when the display rate is an integer multiple of the content rate (`Video/FrameBlend.swift`).
 - **NES in the app:** `Emu/NESCore.swift` wraps `NESMachine`, writes the battery saves and swaps cartridges and states; `Emu/NESSaves.swift` holds the save folder, the ROM index (CRC → file and region) and the routing of files to a machine; `Input/NESInput.swift` maps keys and pads; `App/AppModel+Machines.swift` switches machines.
+- **NES composite picture:** `nes_frame_fs` decodes the PPU signal (12 samples per subcarrier cycle, 8 per dot NTSC, 10 PAL/Dendy) into two output pixels per dot. `Video/NESComposite.swift` computes on the CPU the table of samples (from `nes_signal_sample`), the demodulation references (those of `colour.c`) and the kernels. Every kernel sums to 1/12 over each residue class of the sample index, so it is exact at DC and zero at the subcarrier and its harmonics: flat areas decode to `nes_palette_rgb`. Luma is a blend of a low-pass of the colours' mean levels (no crawl) and a notched low-pass of the signal (`dotCrawl`). PAL mirrors the colour generator on odd lines and averages chroma with the line above.
+- **A look per machine:** `Settings/MachineDisplay.swift` (storage) and `App/AppModel+Looks.swift` (swapping on a machine switch, overscan crop).
 - **Input:** `Input/` maps Mac key codes onto the 8×5 matrix and handles joystick modes and GameController pads.
 - **UI:** `App/`, `UI/` and `Settings/` hold the menus, the settings panel, the tape block list, the on-screen keyboard and the persisted settings.
 - **Save states:** `App/StateManager.swift` implements the File menu items and the auto-save. `Emu/StateSupport.swift` wraps the C API, renders the thumbnail and manages the States folder. `UI/StatesWindow.swift` is the browser. The machine is only touched by the `saveState`, `loadState` and `exportZ80` commands on the emulation thread.

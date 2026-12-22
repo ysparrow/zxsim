@@ -14,6 +14,8 @@ final class SettingsPanel: NSObject {
     private let revertButton = NSButton(title: "Revert", target: nil, action: nil)
     private let manageButton = NSButton(title: "Manage…", target: nil, action: nil)
     private var rows: [SliderRow] = []
+    private var paletteRow: NSView!
+    private var signalSection: NSTextField!
     private let presetPopup = NSPopUpButton()
     private let palettePopup = NSPopUpButton()
     private let maskPopup = NSPopUpButton()
@@ -60,7 +62,8 @@ final class SettingsPanel: NSObject {
 
         for p in PaletteKind.allCases { palettePopup.addItem(withTitle: p.title) }
         palettePopup.target = self; palettePopup.action = #selector(paletteChanged)
-        stack.addArrangedSubview(labeled("Palette", palettePopup))
+        paletteRow = labeled("Palette", palettePopup)
+        stack.addArrangedSubview(paletteRow)
 
         palCheck.target = self; palCheck.action = #selector(palToggled)
         stack.addArrangedSubview(palCheck)
@@ -71,15 +74,17 @@ final class SettingsPanel: NSObject {
             rows.append(r)
             stack.addArrangedSubview(r.view)
         }
-        func section(_ t: String) {
+        @discardableResult func section(_ t: String) -> NSTextField {
             let l = NSTextField(labelWithString: t.uppercased())
             l.font = .systemFont(ofSize: 10, weight: .semibold); l.textColor = .secondaryLabelColor
             stack.addArrangedSubview(l)
+            return l
         }
-        section("PAL signal")
+        signalSection = section("PAL signal")
         slider("Chroma bandwidth (MHz)", \.chromaBandwidthMHz)
         slider("Luma bandwidth (MHz)", \.lumaBandwidthMHz)
         slider("Delay-line averaging", \.delayLine)
+        slider("Dot crawl", \.dotCrawl)
         slider("Saturation", \.saturation)
         section("Phosphor")
         slider("Persistence", \.phosphorDecay)
@@ -138,6 +143,24 @@ final class SettingsPanel: NSObject {
         palettePopup.selectItem(at: settings.palette.rawValue)
         maskPopup.selectItem(at: settings.maskType.rawValue)
         palCheck.state = settings.palEnabled ? .on : .off
+        adapt()
+    }
+
+    /// Labels and controls that depend on the machine whose look is shown.
+    private func adapt() {
+        let nes = model?.lookMachine == .nes, pal = model?.nesPALRegion == true
+        palCheck.title = nes ? "Composite video signal" : "PAL composite chroma model"
+        signalSection.stringValue = nes ? "COMPOSITE SIGNAL" : "PAL SIGNAL"
+        paletteRow.isHidden = nes
+        for r in rows {
+            if r.keyPath == \CRTSettings.dotCrawl { r.view.isHidden = !nes }
+            if r.keyPath == \CRTSettings.delayLine { r.setEnabled(!nes || pal) }    // NTSC sets have none
+        }
+    }
+
+    /// For tests.
+    var signalControls: (checkbox: String, paletteHidden: Bool, dotCrawlHidden: Bool) {
+        (palCheck.title, paletteRow.isHidden, rows.first { $0.keyPath == \CRTSettings.dotCrawl }?.view.isHidden ?? true)
     }
 
     private func markCustom() {
@@ -179,7 +202,9 @@ final class SettingsPanel: NSObject {
             menu.addItem(i)
         }
         menu.removeAllItems()
-        for p in Preset.allCases where p != .custom { add(p.title, "preset:" + p.rawValue) }
+        for p in Preset.allCases where p != .custom {
+            add(p.title(for: model.lookMachine, palRegion: model.nesPALRegion), "preset:" + p.rawValue)
+        }
         if !lib.profiles.isEmpty {
             menu.addItem(.separator())
             for p in lib.profiles { add(lib.title(of: p, current: look), "profile:" + p.id.uuidString) }
@@ -250,6 +275,7 @@ private final class SliderRow: NSObject {
         slider.target = self; slider.action = #selector(moved)
     }
     var valueF: Float { Float(slider.doubleValue) }
+    func setEnabled(_ on: Bool) { slider.isEnabled = on }
     func set(_ v: Float) { slider.doubleValue = Double(v); value.stringValue = String(format: format, v) }
     @objc private func moved() { value.stringValue = String(format: format, slider.doubleValue); changed() }
 }

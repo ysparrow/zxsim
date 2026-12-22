@@ -192,7 +192,7 @@ The Mac app also runs NES and Famicom games. (The Windows and Linux version does
 
 While the NES is active, the tape, disk, Spectrum keyboard, joystick, TR-DOS and `.z80` items are greyed out.
 
-The CRT presets show the NES picture as an RGB signal, without composite artefacts. For what is not emulated exactly, see [Known gaps](TESTING.md#known-gaps).
+The picture is described under [NES picture](#nes-picture). For what is not emulated exactly, see [Known gaps](TESTING.md#known-gaps).
 
 ### Files
 | Type | What happens |
@@ -219,6 +219,22 @@ Keys are taken by their position on the keyboard. The first game controller is p
 
 ### Region
 **Machine → NES Region** chooses NTSC, PAL or Dendy timing. **Auto** takes the region from the file: the NES 2.0 header, a tag in the name such as `(Europe)` or `(E)`, or the iNES TV bit, else NTSC. Your choice is remembered per game. Changing it restarts the game. The window follows the region's pixel shape (PAL pixels are wider).
+
+### NES picture
+The NES has display settings of its own: its CRT sliders, preset or active profile, Screen Glare, Aspect Correction, Blend Frames and Crop Overscan are remembered separately from the Spectrum's, and switching machines switches them. Display profiles are shared.
+
+With **Composite video signal** on (the default), ZXSim generates the console's actual video signal and decodes it as a television would, so you see what games were drawn for: colour fringes on fine detail, alternating columns that blend into new colours, and dot crawl along vertical edges (on NTSC it moves from frame to frame). Large areas of one colour have exactly the palette colour. PAL and Dendy are decoded as PAL, with the line-by-line phase switch and a delay line. With it off the console's colours are shown directly, as with an RGB modification.
+
+| NES preset | Look |
+|---|---|
+| Raw pixels | the palette, sharp square pixels, no effects |
+| Sharp RGB monitor | no composite signal; scanlines and aperture grille |
+| NTSC TV / PAL TV | a good composite television of the console's region (default) |
+| Worn TV | less sharp, more crawl, shadow mask, curvature and signal faults |
+
+In Display Settings the NES has no Palette menu, and has **Dot crawl**: how much of the colour carrier gets into the brightness. At 0 edges are clean and still (colour fringes remain); 1 is a television with a simple notch filter. **Chroma** and **Luma bandwidth** set the sharpness of colour and brightness; **Delay-line averaging** applies to PAL and Dendy only.
+
+**Display → Crop Overscan** hides the top and bottom 8 lines, which televisions did not show and many games leave untidy. It is on for NTSC and off for PAL and Dendy until you choose; the window changes height with it.
 
 ### Saved games (battery saves)
 Cartridges with a battery keep their save memory in `~/Library/Application Support/ZXSim/NES Saves/`, one file per game: `<name>-<checksum>.sav`. It is loaded with the game and written a few seconds after the game changes it, and also when you open another game, power cycle or quit. A file of the wrong size is renamed to `….sav.wrong-size.bak` and ZXSim tells you; it is never overwritten. Before a saved state replaces the save memory, the previous file is kept as `….sav.bak`.
@@ -250,7 +266,7 @@ Every effect has a slider. Moving one switches the preset to "Custom" (or marks 
 | Group | Settings | What it does |
 |---|---|---|
 | Palette | Ideal / Real ULA (approx.) | the 16 Spectrum colours |
-| PAL signal | Chroma bandwidth, Luma bandwidth, Delay-line averaging, Saturation | colour and brightness are blurred along the line like a 1.3 MHz chroma / 5 MHz luma composite signal. Dithered and checkerboard patterns blend into new colours, as artists intended. The delay line averages colour with the previous line, like PAL. |
+| PAL signal (NES: Composite signal) | Chroma bandwidth, Luma bandwidth, Delay-line averaging, Saturation | colour and brightness are blurred along the line like a 1.3 MHz chroma / 5 MHz luma composite signal. Dithered and checkerboard patterns blend into new colours, as artists intended. The delay line averages colour with the previous line, like PAL. |
 | Phosphor | Persistence | part of the previous frame stays lit, so 50 Hz flicker tricks blend |
 | Beam | Scanline strength, Beam width (dark/bright), Horizontal spot | the shape of the electron beam; bright lines are wider |
 | Mask & glow | Mask type (off / aperture grille / shadow mask), Mask strength, Mask scale, Bloom, Bloom radius | phosphor mask and glass glow |
@@ -318,13 +334,14 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 | Display | Window Size 1x–6x | ⌘1–⌘6 |
 | Display | Enter Full Screen | ⌃⌘F |
 | Display | Screen Glare | ⌘G |
-| Display | Aspect Correction, Blend Frames, Show Status Overlay | |
+| Display | Crop Overscan (NES), Aspect Correction, Blend Frames, Show Status Overlay | |
 | Help | Keyboard Mapping | ⌘? |
 
 ## Where settings are stored
 
 - **Preferences and CRT settings:** UserDefaults for the app (the `app.prefs.v1` key and the CRT settings key `crt.settings.v1`).
 - **Display profiles:** UserDefaults, as JSON: `display.profiles.v1` (all profiles) and `display.activeProfile.v1` (the active one).
+- **NES display settings:** `nes.crt.settings.v1`, `nes.display.v1` (glare, aspect, blending, crop) and `display.activeProfile.nes.v1`.
 - **ROMs you choose in a dialog:** copied to `~/Library/Application Support/ZXSim/`.
 - **Disk images:** never written back to their original file; use Save Disk As.
 - **Saved states:** `~/Library/Application Support/ZXSim/States/` (quick saves, the auto-save, and whatever you save there with Save State As). The auto-save preference is in the app preferences with the others.

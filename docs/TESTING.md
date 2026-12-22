@@ -48,6 +48,7 @@ For the CRT shader, run the app with test hooks:
 | `ZXSIM_SNAPSHOT=/path.png` `ZXSIM_SNAPSHOT_AFTER=seconds` | save the rendered window (with CRT effects) to a PNG |
 | `ZXSIM_PRESET=raw\|sharp\|pal\|worn` | force a preset (not saved) |
 | `ZXSIM_GLARE=0\|1` | force Screen Glare (not saved) |
+| `ZXSIM_SCALE=1…6` | window size (not saved; Mac app only) |
 | `ZXSIM_ROM=/path/48.rom` | use another ROM |
 | `ZXSIM_ALLOW_NO_ROM=1` | run with a blank ROM |
 | `ZXSIM_NO_AUDIO=1` | no audio device; paced by the wall clock |

@@ -81,3 +81,17 @@ Portable C++17 port of `Sources/zxrun/main.swift` with the same options and outp
 - Contract headers only gain functions; existing signatures stay unchanged.
 - Times are T-states at 3.5 MHz. A frame is 69888 T; a line is 224 T.
 - Every module has its own XCTest suite ([TESTING.md](TESTING.md)).
+
+## NES / Famicom
+
+`M6502` (`Sources/M6502`, cycle-exact 2A03) and `NESMachine` (`Sources/NESMachine`, contract `include/nesmachine.h`; `include/nesdebug.h` for tools and tests) sit beside the Spectrum targets and share only `ZXArchive`. The headless runner is `tools/nesrun` ([NESRUN.md](NESRUN.md)), built by both SwiftPM and CMake.
+
+- `machine.c`: CPU bus, open bus, controllers, clocks, public API. A CPU cycle is 12/16/15 master clocks and a PPU dot 4/5/5 (NTSC/PAL/Dendy). Every CPU bus callback runs the PPU up to the access point, performs the access, then runs it to the end of the cycle.
+- `ppu.c`: dot-by-dot PPU with the real fetch pipeline, sprite evaluation and address bus.
+- `dma.c`: OAM DMA (DMC DMA goes here too). `apu.c`: stub that produces silence.
+- `cart.c`: iNES / NES 2.0 / zip loading, region detection, bank helpers. `mappers.c` and one `mapperNNN.c` per family (0, 1, 2, 3 so far): a `const NESMapperOps` table each, listed in `nes_internal.h`.
+- `colour.c`: composite signal levels and the decoded palette. `state.c`: save states, not implemented yet.
+
+All emulation state is plain data in `nes_internal.h`. Tests: `Tests/c/nes` (`nesmachine_tests` with ROMs built in code; `nesmachine_testroms_tests` over the downloaded test ROMs, with a named list of expected failures).
+
+Known simplifications: a cold start has no PPU warm-up (as on a Famicom; reset does have it); no OAMADDR corruption glitches; PAL's forced OAM refresh in vblank is not emulated; `$2006` reaches `v` three dots late, but `$2007` increments are immediate.

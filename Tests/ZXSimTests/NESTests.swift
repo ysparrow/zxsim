@@ -407,38 +407,99 @@ final class NESRoutingTests: XCTestCase {
 
 @MainActor
 final class NESInputTests: XCTestCase {
-    func testKeys() {
+    private typealias Slot = NESControls.Slot
+
+    func testStandardControls() {
+        let c = NESControls.standard
         let expected: [(Int, UInt8)] = [
             (kVK_UpArrow, NESInput.up), (kVK_DownArrow, NESInput.down), (kVK_LeftArrow, NESInput.left),
             (kVK_RightArrow, NESInput.right), (kVK_ANSI_X, NESInput.a), (kVK_ANSI_Z, NESInput.b),
             (kVK_Return, NESInput.start), (kVK_RightShift, NESInput.select),
         ]
-        let map = NESKeyMap.standard
-        for (k, b) in expected { XCTAssertEqual(map.button(keyCode: k), b) }
-        for k in [kVK_Shift, kVK_Tab, kVK_ANSI_A, kVK_Space] { XCTAssertEqual(map.button(keyCode: k), 0) }
+        for (k, b) in expected { XCTAssertTrue(c.buttons(keys: [k]) == (b, 0)) }
+        for k in [kVK_Shift, kVK_Tab, kVK_ANSI_A, kVK_Space, -1] { XCTAssertNil(c.slot(keyCode: k)) }
+        for player in 0...1 {
+            func pad(_ b: PadButtons) -> UInt8 { c.buttons(b, player: player) }
+            XCTAssertEqual([pad(.south), pad(.north), pad(.west), pad(.east)], [NESInput.a, NESInput.a, NESInput.b, NESInput.b])
+            XCTAssertEqual([pad(.menu), pad(.options)], [NESInput.start, NESInput.select])
+            XCTAssertEqual(pad([.up, .left]), NESInput.up | NESInput.left)
+            XCTAssertEqual(pad([.leftShoulder, .rightTrigger]), 0)
+        }
     }
 
-    func testRedefinedKeysAreStoredAndNeverShared() throws {
-        var map = NESKeyMap.standard
-        XCTAssertNil(map.assign(kVK_ANSI_W, to: .up))
-        XCTAssertEqual(map.button(keyCode: kVK_ANSI_W), NESInput.up)
-        XCTAssertEqual(map.button(keyCode: kVK_UpArrow), 0)
-        XCTAssertEqual(map.assign(kVK_ANSI_Z, to: .a), .b, "B had Z")
-        XCTAssertEqual(map.button(keyCode: kVK_ANSI_Z), NESInput.a)
-        XCTAssertEqual(map.button(keyCode: kVK_ANSI_X), NESInput.b, "and takes the old key of A")
-        XCTAssertNil(map.assign(kVK_ANSI_Z, to: .a), "the same key again changes nothing")
-        for k in [kVK_Tab, kVK_Escape, kVK_Command, kVK_CapsLock, 500] { map.assign(k, to: .a) }
-        XCTAssertEqual(map.key(.a), kVK_ANSI_Z)
+    func testRedefinedKeysAreNeverShared() {
+        var c = NESControls.standard
+        XCTAssertNil(c.assign(key: kVK_ANSI_W, to: Slot(0, .up)))
+        XCTAssertTrue(c.buttons(keys: [kVK_ANSI_W, kVK_UpArrow]) == (NESInput.up, 0))
+        XCTAssertNil(c.slot(keyCode: kVK_UpArrow))
+        XCTAssertEqual(c.assign(key: kVK_ANSI_Z, to: Slot(0, .a)), Slot(0, .b), "B had Z")
+        XCTAssertEqual(c.key(Slot(0, .b)), kVK_ANSI_X, "and takes the old key of A")
+        XCTAssertNil(c.assign(key: kVK_ANSI_Z, to: Slot(0, .a)), "the same key again changes nothing")
+        for k in [kVK_Tab, kVK_Escape, kVK_Command, kVK_CapsLock, 500, -1] { c.assign(key: k, to: Slot(0, .a)) }
+        XCTAssertEqual(c.key(Slot(0, .a)), kVK_ANSI_Z)
 
+        XCTAssertNil(c.key(Slot(1, .a)), "player 2 starts without keys")
+        XCTAssertNil(c.assign(key: kVK_ANSI_K, to: Slot(1, .a)))
+        XCTAssertTrue(c.buttons(keys: [kVK_ANSI_K, kVK_ANSI_Z]) == (NESInput.a, NESInput.a), "two players on one keyboard")
+        XCTAssertEqual(c.assign(key: kVK_Return, to: Slot(1, .start)), Slot(0, .start))
+        XCTAssertNil(c.key(Slot(0, .start)), "player 2 had no key to give back")
+    }
+
+    func testRedefinedGamepadButtons() {
+        var c = NESControls.standard
+        XCTAssertNil(c.assign(pad: .east, to: Slot(0, .a)), "B still has the left button")
+        XCTAssertEqual(c.pad(Slot(0, .a)), .east)
+        XCTAssertEqual(c.pad(Slot(0, .b)), .west)
+        XCTAssertEqual(c.assign(pad: .west, to: Slot(0, .a)), Slot(0, .b))
+        XCTAssertEqual(c.pad(Slot(0, .b)), .east, "swapped")
+        XCTAssertNil(c.assign(pad: .rightTrigger, to: Slot(0, .select)))
+        XCTAssertNil(c.assign(pad: .rightTrigger, to: Slot(0, .select)))
+        XCTAssertEqual(c.buttons([.rightTrigger, .options, .south], player: 0), NESInput.select)
+        XCTAssertEqual(c.buttons([.rightTrigger, .options, .south], player: 1), NESInput.select | NESInput.a, "player 2 is as before")
+        c.assign(pad: [.up, .down], to: Slot(0, .a)); c.assign(pad: [], to: Slot(0, .a))
+        XCTAssertEqual(c.pad(Slot(0, .a)), .west, "exactly one button is taken")
+    }
+
+    func testControlsAreStored() throws {
         var prefs = AppPrefs()
-        prefs.nesKeys = map; prefs.muted = true
+        prefs.muted = true
+        prefs.nesControls.assign(key: kVK_ANSI_K, to: Slot(1, .a))
+        prefs.nesControls.assign(pad: .leftShoulder, to: Slot(1, .b))
         XCTAssertEqual(try JSONDecoder().decode(AppPrefs.self, from: JSONEncoder().encode(prefs)), prefs)
-        for bad in ["[1,2]", "[1,1,2,3,4,5,6,7]", "[48,1,2,3,4,5,6,7]", "\"x\"", "null"] {
-            let p = try JSONDecoder().decode(AppPrefs.self, from: Data("{\"muted\":true,\"nesKeys\":\(bad)}".utf8))
-            XCTAssertEqual(p.nesKeys, .standard, bad)
+
+        func decode(_ s: String) throws -> AppPrefs { try JSONDecoder().decode(AppPrefs.self, from: Data(s.utf8)) }
+        let none = "-1,-1,-1,-1,-1,-1,-1,-1"
+        for bad in ["\"x\"", "null", "[]", "{}", "{\"keys\":[1,2],\"pads\":[1]}", "{\"keys\":[1,1,2,3,4,5,6,7,\(none)]}",
+                    "{\"keys\":[48,1,2,3,4,5,6,7,\(none)]}", "{\"pads\":[1,2,4,8,16,32,64,64,1,2,4,8,16,32,64,128]}",
+                    "{\"pads\":[0,2,4,8,16,32,64,128,1,2,4,8,16,32,64,128]}", "{\"pads\":[16384,2,4,8,16,32,64,128,1,2,4,8,16,32,64,128]}"] {
+            let p = try decode("{\"muted\":true,\"nesControls\":\(bad)}")
+            XCTAssertEqual(p.nesControls, .standard, bad)
             XCTAssertTrue(p.muted, "the other preferences survive")
         }
-        XCTAssertEqual(try JSONDecoder().decode(AppPrefs.self, from: Data("{}".utf8)).nesKeys, .standard)
+        // The keys stored by the first version of the window, player 1 only.
+        let old = try decode("{\"nesKeys\":[49,6,60,36,13,1,0,2]}").nesControls
+        XCTAssertEqual(old.key(Slot(0, .a)), kVK_Space)
+        XCTAssertEqual(old.key(Slot(0, .up)), kVK_ANSI_W)
+        XCTAssertNil(old.key(Slot(1, .a)))
+        XCTAssertEqual(try decode("{\"nesKeys\":[1]}").nesControls, .standard)
+        XCTAssertEqual(try decode("{}").nesControls, .standard)
+    }
+
+    func testPortsAndOpposites() {
+        XCTAssertEqual(NESInput.filterOpposites(NESInput.up | NESInput.down | NESInput.a), NESInput.a)
+        XCTAssertEqual(NESInput.filterOpposites(NESInput.left | NESInput.right | NESInput.up), NESInput.up)
+        var c = NESControls.standard
+        func ports(_ k: Set<Int>, _ p: [PadButtons], _ swapped: Bool = false) -> [UInt8] {
+            let r = NESInput.ports(keys: k, pads: p, swapped: swapped, controls: c); return [r.0, r.1]
+        }
+        XCTAssertEqual(ports([kVK_ANSI_Z], [[.south], [.west], [.menu]]), [NESInput.a | NESInput.b, NESInput.b])
+        XCTAssertEqual(ports([kVK_Return], [[.south], [.west]], true), [NESInput.start | NESInput.b, NESInput.a])
+        XCTAssertEqual(ports([], [[.south]], true), [0, NESInput.a], "one pad and the keyboard can be two players")
+        XCTAssertEqual(ports([kVK_LeftArrow], [[.right]]), [0, 0], "opposites are filtered after combining")
+        XCTAssertEqual(ports([], []), [0, 0])
+        c.assign(pad: .rightShoulder, to: Slot(1, .a))
+        XCTAssertEqual(ports([], [[.rightShoulder, .south], [.rightShoulder]]), [NESInput.a, NESInput.a], "each pad by its player's choice")
+        XCTAssertEqual(ports([], [[.rightShoulder], []], true), [0, NESInput.a], "the choice stays with the player")
     }
 
     private func event(_ type: NSEvent.EventType, _ code: Int, flags: UInt = 0) throws -> NSEvent {
@@ -446,81 +507,78 @@ final class NESInputTests: XCTestCase {
                                        context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code)))
     }
 
-    func testInputManagerUsesTheRedefinedKeys() throws {
+    func testInputManagerUsesTheRedefinedControls() throws {
         let input = InputManager()
-        var pads: [UInt8] = []
-        input.send = { if case .nesPads(let a, _) = $0 { pads.append(a) } }
+        var sent: [[UInt8]] = []
+        input.send = { if case .nesPads(let a, let b) = $0 { sent.append([a, b]) } }
         input.machine = .nes
         input.keyDown(try event(.keyDown, kVK_ANSI_X))
-        var map = NESKeyMap.standard
-        map.assign(kVK_Option, to: .a); map.assign(kVK_Space, to: .select)
-        input.nesKeyMap = map
-        XCTAssertEqual(pads, [NESInput.a, 0], "a held key is let go when the keys change")
+        var c = NESControls.standard
+        c.assign(key: kVK_Option, to: Slot(0, .a)); c.assign(key: kVK_Space, to: Slot(1, .select))
+        c.assign(pad: .leftTrigger, to: Slot(1, .b))
+        input.nesControls = c
+        XCTAssertEqual(sent, [[NESInput.a, 0], [0, 0]], "a held key is let go when the keys change")
         input.keyDown(try event(.keyDown, kVK_ANSI_X))
-        XCTAssertEqual(pads.count, 2, "X does nothing any more")
+        XCTAssertEqual(sent.count, 2, "X does nothing any more")
         input.flagsChanged(try event(.flagsChanged, kVK_Option, flags: 0x80020))
         input.keyDown(try event(.keyDown, kVK_Space))
-        input.flagsChanged(try event(.flagsChanged, kVK_RightShift, flags: 0xA0024))
-        input.flagsChanged(try event(.flagsChanged, kVK_Option, flags: 0x20004))
+        input.flagsChanged(try event(.flagsChanged, kVK_Option, flags: 0))
+        input.setNESControllers([[], [.leftTrigger]])
         input.keyUp(try event(.keyUp, kVK_Space))
-        XCTAssertEqual(pads.dropFirst(2), [NESInput.a, NESInput.a | NESInput.select, NESInput.select, 0])
+        XCTAssertEqual(Array(sent.dropFirst(2)), [[NESInput.a, 0], [NESInput.a, NESInput.select], [0, NESInput.select],
+                                                  [0, NESInput.select | NESInput.b], [0, NESInput.b]])
     }
 
-    func testKeysWindow() throws {
-        var stored = NESKeyMap.standard
-        let w = NESKeysWindow(map: stored) { stored = $0 }
+    func testControlsWindow() throws {
+        var stored = NESControls.standard
+        let w = NESControlsWindow(controls: stored) { stored = $0 }
         w.window.sendEvent(try event(.keyDown, kVK_ANSI_W))
-        XCTAssertEqual(stored, .standard, "keys count only after a click")
-        w.wait(for: .start)
+        XCTAssertFalse(w.padsChanged([[.north]]), "the gamepad plays while nothing is being chosen")
+        XCTAssertEqual(stored, .standard, "input counts only after a click")
+
+        let start = NESControlsWindow.Field(device: .keyboard, slot: Slot(0, .start))
+        w.wait(for: start)
         w.window.sendEvent(try event(.keyDown, kVK_Tab))
-        XCTAssertEqual(w.waiting, .start, "Tab is refused and the window still waits")
+        XCTAssertEqual(w.waiting, start, "Tab is refused and the window still waits")
+        XCTAssertFalse(w.padsChanged([[.south]]), "a gamepad button is not a key")
         w.window.sendEvent(try event(.flagsChanged, kVK_Control, flags: 0x40001))
-        XCTAssertEqual(stored.key(.start), kVK_Control)
+        XCTAssertEqual(stored.key(start.slot), kVK_Control)
         XCTAssertNil(w.waiting)
-        w.wait(for: .a)
+
+        let a2 = NESControlsWindow.Field(device: .gamepad, slot: Slot(1, .a))
+        w.wait(for: a2)
+        w.window.sendEvent(try event(.keyDown, kVK_ANSI_K))
+        XCTAssertTrue(w.padsChanged([[.south]]), "held since before the click")
+        XCTAssertEqual(w.waiting, a2, "neither a key nor a held button counts")
+        XCTAssertTrue(w.padsChanged([[.south], [.rightShoulder]]))
+        XCTAssertEqual(stored.pad(a2.slot), .rightShoulder)
+        XCTAssertNil(w.waiting)
+        w.wait(for: a2)
         w.window.sendEvent(try event(.keyDown, kVK_Escape))
         XCTAssertNil(w.waiting)
-        XCTAssertEqual(stored.key(.a), kVK_ANSI_X, "Esc leaves the key alone")
+        XCTAssertEqual(stored.pad(a2.slot), .rightShoulder, "Esc leaves it alone")
 
-        w.setAll()
+        w.setAll(player: 1, .keyboard)
         let keys = [kVK_ANSI_W, kVK_ANSI_S, kVK_ANSI_A, kVK_ANSI_D, kVK_ANSI_K, kVK_ANSI_J, kVK_Space, kVK_Return]
         for k in keys { w.window.sendEvent(try event(.keyDown, k)) }
-        XCTAssertEqual(NESKeysWindow.order.map(stored.key), keys)
+        XCTAssertEqual(NESControlsWindow.order.map { stored.key(Slot(1, $0)) }, keys)
+        XCTAssertNil(w.waiting)
+        w.setAll(player: 0, .gamepad)
+        let buttons: [PadButtons] = [.up, .down, .left, .right, .east, .south, .leftShoulder, .rightShoulder]
+        for b in buttons { _ = w.padsChanged([b]); _ = w.padsChanged([[]]) }
+        XCTAssertEqual(NESControlsWindow.order.map { stored.pad(Slot(0, $0)) }, buttons)
         XCTAssertNil(w.waiting)
         w.useDefaults()
         XCTAssertEqual(stored, .standard)
     }
 
-    func testKeyNames() {
+    func testNames() {
         XCTAssertEqual(KeyName.of(kVK_RightShift), "Right Shift")
         XCTAssertEqual(KeyName.of(kVK_UpArrow), "↑")
         XCTAssertEqual(KeyName.of(kVK_ANSI_5), KeyName.of(kVK_ANSI_Keypad5).replacingOccurrences(of: "Keypad ", with: ""))
-        let names = (0..<128).filter(NESKeyMap.isUsable).map(KeyName.of)
-        XCTAssertFalse(names.contains(""))
-    }
-
-    func testPadButtons() {
-        XCTAssertEqual(NESInput.buttons([.south]), NESInput.a)
-        XCTAssertEqual(NESInput.buttons([.north]), NESInput.a)
-        XCTAssertEqual(NESInput.buttons([.west]), NESInput.b)
-        XCTAssertEqual(NESInput.buttons([.east]), NESInput.b)
-        XCTAssertEqual(NESInput.buttons([.menu]), NESInput.start)
-        XCTAssertEqual(NESInput.buttons([.options]), NESInput.select)
-        XCTAssertEqual(NESInput.buttons([.up, .left]), NESInput.up | NESInput.left)
-        XCTAssertEqual(NESInput.buttons([.leftShoulder, .rightTrigger]), 0)
-    }
-
-    func testPortsAndOpposites() {
-        XCTAssertEqual(NESInput.filterOpposites(NESInput.up | NESInput.down | NESInput.a), NESInput.a)
-        XCTAssertEqual(NESInput.filterOpposites(NESInput.left | NESInput.right | NESInput.up), NESInput.up)
-        func ports(_ k: UInt8, _ p: [PadButtons], _ swapped: Bool = false) -> [UInt8] {
-            let r = NESInput.ports(keyboard: k, pads: p, swapped: swapped); return [r.0, r.1]
-        }
-        XCTAssertEqual(ports(NESInput.b, [[.south], [.west], [.menu]]), [NESInput.a | NESInput.b, NESInput.b])
-        XCTAssertEqual(ports(NESInput.start, [[.south], [.west]], true), [NESInput.start | NESInput.b, NESInput.a])
-        XCTAssertEqual(ports(0, [[.south]], true), [0, NESInput.a], "one pad and the keyboard can be two players")
-        XCTAssertEqual(ports(NESInput.left, [[.right]]), [0, 0], "opposites are filtered after combining")
-        XCTAssertEqual(ports(0, []), [0, 0])
+        XCTAssertFalse((0..<128).filter(NESControls.isUsable).map(KeyName.of).contains(""))
+        XCTAssertEqual(PadButtons([.south, .north]).name, "A / ✕ or Y / △")
+        XCTAssertEqual(PadButtons.named.reduce(into: PadButtons()) { $0.formUnion($1.button) }, .all)
     }
 
     func testInputManagerSendsPadsForTheNESAndReleasesOnSwitch() throws {

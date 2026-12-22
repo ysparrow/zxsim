@@ -56,7 +56,7 @@ final class AppModel: NSObject, NSWindowDelegate {
     var gameView: GameView!
     var settingsPanel: SettingsPanel!
     let tapeWindow = TapeBlockWindow()
-    private(set) lazy var nesKeysWindow = NESKeysWindow(map: prefs.nesKeys) { [weak self] in self?.prefs.nesKeys = $0 }
+    private(set) var nesControlsWindow: NESControlsWindow?
     let keyboardOverlay = KeyboardOverlay()
     lazy var states = StateManager(model: self)
     var status = EmuStatus()
@@ -148,6 +148,9 @@ final class AppModel: NSObject, NSWindowDelegate {
         gamepad.onState = { [weak self] pads in
             guard let self else { return }
             self.controllers = pads
+            self.updateNESControlsWindow()
+            // A gamepad that is being redefined does not play as well.
+            if self.nesControlsWindow?.padsChanged(pads) == true { self.input.setNESControllers([]); return }
             if self.machine == .nes { self.input.setNESControllers(pads) } else { self.input.setGamepad(PadButtons.kempston(pads)) }
         }
         gamepad.start()
@@ -155,7 +158,7 @@ final class AppModel: NSObject, NSWindowDelegate {
         emulator.start()
         if machine == .nes { emulator.send(.activate(.nes)) }
         input.swapControllers = prefs.swapControllers
-        input.nesKeyMap = prefs.nesKeys
+        input.nesControls = prefs.nesControls
         applyPrefs(old: nil)
         if spectrumAvailable, let d = RomManager.find("trdos.rom") { loadTRDOS(d) }
 
@@ -232,13 +235,23 @@ final class AppModel: NSObject, NSWindowDelegate {
         window.setContentSize(size)
     }
 
+    func showNESControls() {
+        if nesControlsWindow == nil {
+            nesControlsWindow = NESControlsWindow(controls: prefs.nesControls) { [weak self] in self?.prefs.nesControls = $0 }
+        }
+        updateNESControlsWindow()
+        nesControlsWindow?.show()
+    }
+    private func updateNESControlsWindow() { nesControlsWindow?.setGamepads(gamepad.names, swapped: prefs.swapControllers) }
+
     private func applyPrefs(old: AppPrefs?) {
         renderer?.frameBlending = prefs.frameBlending
         renderer?.glare = prefs.glare
         renderer?.aspectCorrection = prefs.aspectCorrection
         guard emulator != nil else { return }
         if old?.swapControllers != prefs.swapControllers { input.swapControllers = prefs.swapControllers }
-        if old?.nesKeys != prefs.nesKeys { input.nesKeyMap = prefs.nesKeys }
+        if old?.nesControls != prefs.nesControls { input.nesControls = prefs.nesControls }
+        updateNESControlsWindow()
         if spectrumAvailable { sendSpectrumPrefs(old: old) }
         if old?.muted != prefs.muted { audio.setMuted(prefs.muted) }
         if old?.joystick != prefs.joystick { input.joystick = prefs.joystick }

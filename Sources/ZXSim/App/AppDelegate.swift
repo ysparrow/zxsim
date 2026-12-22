@@ -153,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             item("ZX Spectrum 48K", #selector(selectSpectrum), "", []),
             item("NES / Famicom", #selector(selectNES), "", []),
             submenu("NES Region", NESRegionChoice.allCases.enumerated().map { item($0.element.title, #selector(setNESRegion(_:)), "", [], tag: $0.offset) }),
-            item("NES Keys…", #selector(showNESKeys), "", []),
+            item("NES Controls…", #selector(showNESControls), "", []),
             item("Swap Controllers", #selector(swapControllers), "", []),
             .separator(),
             item("Reset", #selector(resetMachine), "r"),
@@ -341,7 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func selectNES() { model.switchMachine(.nes) }
     @objc func setNESRegion(_ s: NSMenuItem) { model.setNESRegion(NESRegionChoice.allCases[s.tag]) }
     @objc func powerCycle() { model.powerCycle() }
-    @objc func showNESKeys() { model.nesKeysWindow.show() }
+    @objc func showNESControls() { model.showNESControls() }
     @objc func swapControllers() { model.prefs.swapControllers.toggle() }
 
     @objc func openFile() {
@@ -403,8 +403,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func toggleGlare() { model.prefs.glare.toggle() }
 
     @objc func showHelp() {
-        let map = model.prefs.nesKeys
-        let nesKeys = NESKeysWindow.order.map { "\($0.title) = \(KeyName.of(map.key($0)))" }.joined(separator: ", ")
+        let controls = model.prefs.nesControls
+        func nesKeys(_ player: Int) -> String {
+            let k = NESControlsWindow.order.compactMap { b in
+                controls.key(.init(player, b)).map { "\(b.title) = \(KeyName.of($0))" }
+            }
+            return k.isEmpty ? "no keys" : k.joined(separator: ", ")
+        }
         let a = NSAlert()
         a.messageText = "Keyboard mapping"
         a.informativeText = """
@@ -419,12 +424,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         Gamepads work as a Kempston joystick.
         Drop .tap .tzx .wav .trd .scl .sna .z80 .zxstate .nes .nesstate or .zip files on the window.
 
-        NES (player 1): \(nesKeys).
-        Machine > NES Keys… changes them.
+        NES player 1: \(nesKeys(0)).
+        NES player 2: \(nesKeys(1)).
+        Machine > NES Controls… changes the keys and gamepad buttons of both players.
         Tab (hold) = turbo.  ⌘R = the reset button; Machine > Power Cycle switches off and on.
-        Gamepads: the first is player 1 (with the keyboard), the second player 2
-        (Machine > Swap Controllers exchanges them). Bottom/top face button = A, left/right = B,
-        Menu = Start, Options = Select.
+        The first gamepad is player 1, the second player 2 (Machine > Swap Controllers exchanges them).
         """
         a.runModal()
     }

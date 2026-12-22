@@ -14,6 +14,17 @@ struct PadButtons: OptionSet, Sendable, Hashable {
     static let leftTrigger = PadButtons(rawValue: 1 << 10), rightTrigger = PadButtons(rawValue: 1 << 11)
     static let menu = PadButtons(rawValue: 1 << 12), options = PadButtons(rawValue: 1 << 13)
 
+    static let all = PadButtons(rawValue: (1 << 14) - 1)
+
+    /// The buttons one by one, with Xbox / PlayStation names. The left stick counts as the D-pad.
+    static let named: [(button: PadButtons, name: String)] = [
+        (.up, "D-pad ↑"), (.down, "D-pad ↓"), (.left, "D-pad ←"), (.right, "D-pad →"),
+        (.south, "A / ✕"), (.east, "B / ○"), (.west, "X / □"), (.north, "Y / △"),
+        (.leftShoulder, "LB / L1"), (.rightShoulder, "RB / R1"), (.leftTrigger, "LT / L2"), (.rightTrigger, "RT / R2"),
+        (.menu, "Menu"), (.options, "Options"),
+    ]
+    var name: String { Self.named.filter { contains($0.button) }.map(\.name).joined(separator: " or ") }
+
     /// The buttons that are Kempston fire.
     static let kempstonFire: PadButtons = [.south, .east, .west, .north, .leftShoulder, .rightShoulder, .rightTrigger]
 
@@ -35,6 +46,8 @@ struct PadButtons: OptionSet, Sendable, Hashable {
 final class GamepadManager {
     /// One entry per controller, in the order they were connected.
     var onState: ([PadButtons]) -> Void = { _ in }
+    /// The names of the controllers, in the same order.
+    private(set) var names: [String] = []
     private var states: [ObjectIdentifier: PadButtons] = [:]
     private var order: [ObjectIdentifier] = []
     private var observers: [NSObjectProtocol] = []
@@ -60,6 +73,7 @@ final class GamepadManager {
         order.removeAll { !ids.contains($0) }
         attached.formIntersection(ids)
         for c in current where !attached.contains(ObjectIdentifier(c)) { attached.insert(ObjectIdentifier(c)); attach(c) }
+        names = order.map { id in current.first { ObjectIdentifier($0) == id }?.vendorName ?? "Gamepad" }
         publish()
     }
 

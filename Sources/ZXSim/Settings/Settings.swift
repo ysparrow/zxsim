@@ -227,9 +227,13 @@ struct AppPrefs: Codable, Equatable, Sendable {
     var autoSaveOnQuit = false
     /// NES: exchange the two game controllers (player 1 and 2).
     var swapControllers = false
-    var nesKeys = NESKeyMap.standard
+    /// NES: keyboard keys and gamepad buttons of both players.
+    var nesControls = NESControls.standard
 
     init() {}
+
+    /// Written by an earlier version: player 1's keys only.
+    private enum OldKeys: String, CodingKey { case nesKeys }
 
     /// Decodes field by field so prefs saved by older versions (missing keys) still load.
     init(from decoder: Decoder) throws {
@@ -249,7 +253,10 @@ struct AppPrefs: Codable, Equatable, Sendable {
         glare = try c.decodeIfPresent(Bool.self, forKey: .glare) ?? d.glare
         autoSaveOnQuit = try c.decodeIfPresent(Bool.self, forKey: .autoSaveOnQuit) ?? d.autoSaveOnQuit
         swapControllers = try c.decodeIfPresent(Bool.self, forKey: .swapControllers) ?? d.swapControllers
-        nesKeys = try c.decodeIfPresent(NESKeyMap.self, forKey: .nesKeys) ?? d.nesKeys
+        if let v = try c.decodeIfPresent(NESControls.self, forKey: .nesControls) { nesControls = v }
+        else if let old = try? decoder.container(keyedBy: OldKeys.self).decode([Int].self, forKey: .nesKeys) {
+            nesControls = NESControls(player1Keys: old)
+        }
     }
 }
 

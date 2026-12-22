@@ -17,9 +17,9 @@ final class InputManager {
     }
     /// NES: the second controller drives player 1 and the first player 2.
     var swapControllers = false { didSet { if swapControllers != oldValue && machine == .nes { sendPads() } } }
-    /// NES: the keyboard keys of player 1. Held keys are let go when it changes.
-    var nesKeyMap = NESKeyMap.standard {
-        didSet { if nesKeyMap != oldValue { nesKeys.removeAll(); if machine == .nes { sendPads() } } }
+    /// NES: the keys and gamepad buttons of both players. Held keys are let go when they change.
+    var nesControls = NESControls.standard {
+        didSet { if nesControls != oldValue { nesKeys.removeAll(); if machine == .nes { sendPads() } } }
     }
     var onTurbo: (Bool) -> Void = { _ in }
     var onMatrixChange: (Set<MatrixKey>) -> Void = { _ in }
@@ -46,7 +46,7 @@ final class InputManager {
         if e.modifierFlags.contains(.command) { return }
         if e.isARepeat { return }
         if machine == .nes {
-            if nesKeyMap.button(keyCode: code) != 0 { nesKeys.insert(code); sendPads() }
+            if nesControls.slot(keyCode: code) != nil { nesKeys.insert(code); sendPads() }
             return
         }
         // Only the left Shift (CAPS SHIFT) selects the shifted punctuation; Right Shift is SYMBOL SHIFT.
@@ -87,8 +87,7 @@ final class InputManager {
     func setNESControllers(_ pads: [PadButtons]) { nesControllers = pads; sendPads() }
 
     private func sendPads() {
-        let keys = nesKeys.union(modifiers).reduce(UInt8(0)) { $0 | nesKeyMap.button(keyCode: $1) }
-        let p = NESInput.ports(keyboard: keys, pads: nesControllers, swapped: swapControllers)
+        let p = NESInput.ports(keys: nesKeys.union(modifiers), pads: nesControllers, swapped: swapControllers, controls: nesControls)
         if p != sentPads { sentPads = p; send(.nesPads(p.0, p.1)) }
     }
 

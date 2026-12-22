@@ -213,9 +213,16 @@ A file that cannot be loaded leaves the running game as it was.
 | Right Shift | Select |
 | Tab (hold) | warp speed |
 
-**Machine → NES Keys…** changes them: click a button's key, then press the new one (Esc cancels). **Set All…** goes through all eight. If the key belonged to another button, the two buttons swap keys. Shift, Control and Option work too, left and right separately; Tab, Esc, Caps Lock, Fn and ⌘ cannot be used. The keys are the same for all games and are kept with the preferences. macOS may take some combinations for itself, such as Control with an arrow key (Mission Control).
+Player 2 has no keys at first. Gamepads: the first is player 1 (together with the keyboard), the second player 2. A and Y (✕ and △) are A, X and B (□ and ○) are B, Menu is Start and Options is Select; the left stick works as the D-pad.
 
-Keys are taken by their position on the keyboard. The first game controller is player 1 too (together with the keyboard), the second is player 2. The bottom and top face buttons are A, the left and right ones B; Menu is Start and Options is Select. **Machine → Swap Controllers** exchanges the two controllers, so that with one controller the keyboard is player 1 and the controller player 2. Opposite directions pressed together are ignored, as a real D-pad cannot do that.
+**Machine → NES Controls…** changes all of this, separately for each player and for keyboard and gamepad. Click a field, then press the new key or gamepad button (Esc cancels); **Set All…** goes through a whole column. For a gamepad field you can press the button on any connected gamepad.
+
+- If the key belonged to another button, the two swap; a key can belong to one player only. Gamepad buttons swap in the same way, within one player.
+- Shift, Control and Option work as keys too, left and right separately. Tab, Esc, Caps Lock, Fn and ⌘ cannot be used, and macOS may take some combinations for itself, such as Control with an arrow key (Mission Control). Keys are taken by their position on the keyboard.
+- The window shows which gamepad plays for whom. **Machine → Swap Controllers** exchanges them, so that with one gamepad the keyboard can be player 1 and the gamepad player 2. The chosen buttons stay with the player, not with the gamepad.
+- The choice is the same for all games and is kept with the preferences.
+
+Opposite directions pressed together are ignored, as a real D-pad cannot do that.
 
 **Machine → Reset** (⌘R) is the console's reset button. **Machine → Power Cycle** switches it off and on.
 

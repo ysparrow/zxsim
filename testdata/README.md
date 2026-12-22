@@ -26,3 +26,22 @@ Source: spectrumcomputing.co.uk
 - `ZED1_02B.TRD`: ZED editor, 50 files
 Most images are shorter than a full 640K disk, so they also test reading images of different sizes.
 Source: spectrumcomputing.co.uk (/pub/sinclair/trdos/)
+
+## nes/ : NES test material (downloaded, not committed)
+`scripts/fetch-nes-tests.sh` downloads everything below into the gitignored `testdata/nes/`, pinned by
+commit or release and checked by SHA-256. None of it is part of this repository. Tests that need it
+are reported as skipped when it is missing.
+
+- `nes-test-roms/`: the test ROM collection (nestest and `nestest.log`, blargg's CPU, PPU, APU and
+  MMC3 tests, and many more).
+  Source: github.com/christopherpow/nes-test-roms, commit 95d8f621.
+  Licence: the repository has no licence file. The ROMs belong to their authors; a few folders state
+  their own terms in a README or LICENSE (for example `nes15-1.0.0`, `volume_tests`, `vaus-test`).
+- `holy-mapperel/`: mapper detection and banking tests by Damian Yerrick.
+  Source: github.com/pinobatch/holy-mapperel, release v0.02 (binaries). Licence: zlib.
+- `accuracycoin/`: AccuracyCoin, a single-ROM accuracy test suite by Chris Siebert.
+  Source: github.com/100thCoin/AccuracyCoin, commit df7b38b3. Licence: MIT.
+- `cpu-vectors/`: per-cycle tests of the NES 6502, the first 500 cases of each opcode, packed by
+  `scripts/convert-nes-vectors.py`.
+  Source: github.com/SingleStepTests/65x02 (`nes6502/v1`), commit 2f6980a2. Licence: MIT
+  (Thomas Harte and others).

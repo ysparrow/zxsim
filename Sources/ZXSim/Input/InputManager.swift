@@ -7,6 +7,20 @@ import Carbon.HIToolbox
 final class InputManager {
     var joystick: JoystickMode = .keyboard { didSet { if joystick != oldValue { releaseAll() } } }
     var send: (EmuCommand) -> Void = { _ in }
+    /// The machine that keys and controllers drive. Held input is released when it changes.
+    var machine = MachineKind.spectrum {
+        didSet {
+            guard machine != oldValue else { return }
+            let new = machine
+            machine = oldValue; releaseAll(); machine = new
+        }
+    }
+    /// NES: the second controller drives player 1 and the first player 2.
+    var swapControllers = false { didSet { if swapControllers != oldValue && machine == .nes { sendPads() } } }
+    /// NES: the keys and gamepad buttons of both players. Held keys are let go when they change.
+    var nesControls = NESControls.standard {
+        didSet { if nesControls != oldValue { nesKeys.removeAll(); if machine == .nes { sendPads() } } }
+    }
     var onTurbo: (Bool) -> Void = { _ in }
     var onMatrixChange: (Set<MatrixKey>) -> Void = { _ in }
 
@@ -16,6 +30,9 @@ final class InputManager {
     private var gamepad: UInt8 = 0
     private var sentMatrix: Set<MatrixKey> = []
     private var sentKempston: UInt8 = 0
+    private var nesKeys: Set<Int> = []
+    private var nesControllers: [PadButtons] = []
+    private var sentPads: (UInt8, UInt8) = (0, 0)
 
     // Raw device-dependent modifier bits (IOKit NX_DEVICE*KEYMASK).
     private static let modBits: [(code: Int, mask: UInt)] = [
@@ -28,6 +45,10 @@ final class InputManager {
         if code == kVK_Tab { if !e.isARepeat { onTurbo(true) }; return }
         if e.modifierFlags.contains(.command) { return }
         if e.isARepeat { return }
+        if machine == .nes {
+            if nesControls.slot(keyCode: code) != nil { nesKeys.insert(code); sendPads() }
+            return
+        }
         // Only the left Shift (CAPS SHIFT) selects the shifted punctuation; Right Shift is SYMBOL SHIFT.
         let shift = modifiers.contains(kVK_Shift)
         if let c = KeyMap.combo(keyCode: code, shift: shift, joystick: joystick) {
@@ -39,24 +60,46 @@ final class InputManager {
     func keyUp(_ e: NSEvent) {
         let code = Int(e.keyCode)
         if code == kVK_Tab { onTurbo(false); return }
+        if nesKeys.remove(code) != nil { sendPads() }
         if held.removeValue(forKey: code) != nil { recompute() }
     }
 
-    func flagsChanged(_ e: NSEvent) {
+    /// The modifier keys that are down after a flagsChanged event.
+    static func modifierKeys(_ e: NSEvent) -> Set<Int> {
         let raw = e.modifierFlags.rawValue
         var mods = Set<Int>()
-        for (code, mask) in Self.modBits where raw & mask != 0 { mods.insert(code) }
+        for (code, mask) in modBits where raw & mask != 0 { mods.insert(code) }
         // Fallback for keyboards that don't report device bits: use the generic flag.
         if raw & 0x26 == 0 && e.modifierFlags.contains(.shift) { mods.insert(Int(e.keyCode) == kVK_RightShift ? kVK_RightShift : kVK_Shift) }
-        if mods != modifiers { modifiers = mods; recompute() }
+        return mods
     }
 
-    func setVirtualKeys(_ keys: Set<MatrixKey>) { virtualKeys = keys; recompute() }
+    func flagsChanged(_ e: NSEvent) {
+        let mods = Self.modifierKeys(e)
+        if mods != modifiers {
+            modifiers = mods
+            if machine == .nes { sendPads() } else { recompute() }
+        }
+    }
+
+    func setVirtualKeys(_ keys: Set<MatrixKey>) { virtualKeys = keys; if machine == .spectrum { recompute() } }
     func setGamepad(_ s: UInt8) { gamepad = s; recompute() }
+    func setNESControllers(_ pads: [PadButtons]) { nesControllers = pads; sendPads() }
+
+    private func sendPads() {
+        let p = NESInput.ports(keys: nesKeys.union(modifiers), pads: nesControllers, swapped: swapControllers, controls: nesControls)
+        if p != sentPads { sentPads = p; send(.nesPads(p.0, p.1)) }
+    }
 
     func releaseAll() {
         held.removeAll(); modifiers.removeAll(); virtualKeys.removeAll(); gamepad = 0
+        nesKeys.removeAll(); nesControllers = []
         onTurbo(false)
+        if machine == .nes {
+            sentPads = (0, 0)
+            send(.nesPads(0, 0))
+            return
+        }
         sentMatrix.removeAll(); sentKempston = 0
         send(.releaseAllKeys)
         send(.kempston(0))

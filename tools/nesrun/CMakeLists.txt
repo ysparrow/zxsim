@@ -1,0 +1,11 @@
+# nesrun: headless NES runner (see docs/NESRUN.md).
+if(NOT TARGET zx::stb)
+  add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/stb ${CMAKE_BINARY_DIR}/third_party/stb)
+endif()
+add_executable(nesrun main.cpp)
+set_target_properties(nesrun PROPERTIES FOLDER tools)
+target_link_libraries(nesrun PRIVATE zx::nesmachine zx::stb)
+if(WIN32)
+  target_link_libraries(nesrun PRIVATE shell32)
+endif()
+zx_set_warnings(nesrun)

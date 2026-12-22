@@ -1,5 +1,9 @@
-/* csw.c - minimal zlib/inflate decoder (puff-style) for TZX CSW Z-RLE blocks. */
-#include "zxtape_internal.h"
+/* inflate.c - minimal zlib/inflate decoder (puff-style): TZX CSW Z-RLE blocks and ZIP entries. */
+#include "zxinflate.h"
+#include <stdlib.h>
+#include <string.h>
+
+static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8); }
 
 #define MAXBITS 15
 #define MAXLCODES 286

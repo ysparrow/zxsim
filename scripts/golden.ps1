@@ -3,31 +3,40 @@
   Golden check: run zxrun over fixed scenarios (scripts/golden-scenarios.txt), SHA-256 every output.
 .DESCRIPTION
   scripts\golden.ps1 [-Generate] [-ZxRun path\to\zxrun.exe]
+  scripts\golden.ps1 -Nes [-Generate] [-ZxRun path\to\nesrun.exe]     the same for the NES
   Without -Generate the hashes are compared with Tests/golden/golden.sha256 (exit code 1 on a mismatch).
   With -Generate that file is (re)written. See Tests/golden/README.md.
 #>
 param(
   [string]$ZxRun = "",
-  [switch]$Generate
+  [switch]$Generate,
+  [switch]$Nes
 )
 $ErrorActionPreference = "Stop"
 # also accept the bash-style spelling: golden.ps1 --generate <path>
 $rest = @($args)
-foreach ($a in $rest) { if ($a -eq "--generate") { $Generate = $true } elseif (-not $ZxRun) { $ZxRun = $a } }
+foreach ($a in $rest) { if ($a -eq "--generate") { $Generate = $true } elseif ($a -eq "--nes") { $Nes = $true } elseif (-not $ZxRun) { $ZxRun = $a } }
+# The runner, and its scenario list, hash list and output folder.
+$runner = "zxrun"; $goldenName = "golden.sha256"; $scenName = "golden-scenarios.txt"; $workName = "golden"
+if ($Nes) { $runner = "nesrun"; $goldenName = "golden-nes.sha256"; $scenName = "golden-nes-scenarios.txt"; $workName = "golden-nes" }
 
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 if (-not $ZxRun) {
-  $cands = @(Get-ChildItem -Path "out/build" -Recurse -Filter "zxrun.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+  $cands = @(Get-ChildItem -Path "out/build" -Recurse -Filter "$runner.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
   if ($cands.Count -gt 0) { $ZxRun = $cands[0].FullName }
 }
-if (-not $ZxRun -or -not (Test-Path $ZxRun)) { Write-Error "zxrun binary not found; pass -ZxRun <path>"; exit 2 }
+if (-not $ZxRun -or -not (Test-Path $ZxRun)) { Write-Error "$runner binary not found; pass -ZxRun <path>"; exit 2 }
 $ZxRun = (Resolve-Path $ZxRun).Path
-$golden = Join-Path $root "Tests/golden/golden.sha256"
-$work = Join-Path $root "out/golden"
+$golden = Join-Path $root "Tests/golden/$goldenName"
+$work = Join-Path $root "out/$workName"
 $latin1 = [Text.Encoding]::GetEncoding(28591)
 $pngHash = Join-Path (Split-Path -Parent $ZxRun) "pnghash.exe"
-if (-not (Test-Path $pngHash)) { Write-Error "pnghash.exe not found next to zxrun (build the pnghash target)"; exit 2 }
+if (-not (Test-Path $pngHash) -and $Nes) {   # built with zxrun-cli, in another folder
+  $found = @(Get-ChildItem -Path "out/build" -Recurse -Filter "pnghash.exe" -ErrorAction SilentlyContinue)
+  if ($found.Count -gt 0) { $pngHash = $found[0].FullName }
+}
+if (-not (Test-Path $pngHash)) { Write-Error "pnghash.exe not found next to $runner (build the pnghash target)"; exit 2 }
 
 function Quote-Arg([string]$a) {
   if ($a.Length -gt 0 -and $a -notmatch '[\s"]') { return $a }
@@ -45,7 +54,7 @@ function Quote-Arg([string]$a) {
 function Run-Scenario([string]$name, [string[]]$scArgs) {
   $dir = Join-Path $work $name
   New-Item -ItemType Directory -Force $dir | Out-Null
-  $dirFwd = "out/golden/$name"
+  $dirFwd = "out/$workName/$name"
   $line = ($scArgs | ForEach-Object { Quote-Arg ($_.Replace('@OUT@', $dirFwd)) }) -join ' '
   $psi = [Diagnostics.ProcessStartInfo]::new($ZxRun, $line)
   $psi.WorkingDirectory = $root
@@ -65,7 +74,7 @@ function Run-Scenario([string]$name, [string[]]$scArgs) {
   $out = ($kept -join "`n")
   # split leaves a trailing empty element after the final newline: keep exactly the original line structure
   [IO.File]::WriteAllBytes((Join-Path $dir "stdout.txt"), $latin1.GetBytes($out))
-  $files = Get-ChildItem -Path $dir -Recurse -File | Where-Object { $_.Extension -ne ".zxstate" }
+  $files = Get-ChildItem -Path $dir -Recurse -File | Where-Object { $_.Extension -ne ".zxstate" -and $_.Extension -ne ".nesstate" }
   $res = @()
   foreach ($f in $files) {
     $rel = $f.FullName.Substring($dir.Length + 1).Replace('\', '/')
@@ -88,7 +97,7 @@ New-Item -ItemType Directory -Force $work | Out-Null
 $scen = [ordered]@{}
 $skipped = @{}
 $cur = $null
-foreach ($raw in [IO.File]::ReadAllLines((Join-Path $root "scripts/golden-scenarios.txt"))) {
+foreach ($raw in [IO.File]::ReadAllLines((Join-Path $root "scripts/$scenName"))) {
   $l = $raw.TrimEnd("`r")
   if ($l -eq "" -or $l.StartsWith("#")) { continue }
   if ($l -match '^\[(.+)\]$') { $cur = $Matches[1]; $scen[$cur] = [Collections.Generic.List[string]]::new(); continue }

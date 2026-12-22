@@ -11,6 +11,11 @@ enum Preset: String, Codable, CaseIterable, Sendable {
         case .custom: return "Custom"
         }
     }
+
+    /// The NES's television is that of the console's region.
+    func title(for machine: MachineKind, palRegion: Bool) -> String {
+        self == .pal && machine == .nes && !palRegion ? "NTSC TV" : title
+    }
 }
 
 enum PaletteKind: Int, Codable, CaseIterable, Sendable {
@@ -50,6 +55,9 @@ struct CRTSettings: Codable, Equatable, Sendable {
     var chromaBandwidthMHz: Float = 1.3   // -3 dB point of the chroma low-pass
     var lumaBandwidthMHz: Float = 5.0     // -3 dB point of the luma low-pass
     var delayLine: Float = 0.7            // PAL delay-line chroma averaging 0...1
+    /// NES only: how much of the colour subcarrier gets into the picture's brightness
+    /// (0: none, as with separate luma and chroma; 1: a plain notch filter).
+    var dotCrawl: Float = 0.5
     // c. phosphor
     var phosphorDecay: Float = 0.30       // fraction of previous frame light kept
     // d. beam
@@ -88,6 +96,7 @@ struct CRTSettings: Codable, Equatable, Sendable {
         chromaBandwidthMHz = v(.chromaBandwidthMHz, d.chromaBandwidthMHz)
         lumaBandwidthMHz = v(.lumaBandwidthMHz, d.lumaBandwidthMHz)
         delayLine = v(.delayLine, d.delayLine)
+        dotCrawl = v(.dotCrawl, d.dotCrawl)
         phosphorDecay = v(.phosphorDecay, d.phosphorDecay)
         scanlines = v(.scanlines, d.scanlines)
         beamMin = v(.beamMin, d.beamMin)
@@ -113,6 +122,7 @@ struct CRTSettings: Codable, Equatable, Sendable {
     /// Display Settings window and for sanitising settings read from a file).
     static func limits() -> [(keyPath: WritableKeyPath<CRTSettings, Float>, range: ClosedRange<Float>)] {
         [(\.chromaBandwidthMHz, 0.3...4.0), (\.lumaBandwidthMHz, 1.5...7.0), (\.delayLine, 0...1),
+         (\.dotCrawl, 0...1),
          (\.saturation, 0...1.6), (\.phosphorDecay, 0...0.9), (\.scanlines, 0...1),
          (\.beamMin, 0.15...0.7), (\.beamMax, 0.15...0.8), (\.hSpot, 0.15...1.0),
          (\.maskStrength, 0...1), (\.maskScale, 0.5...4), (\.bloom, 0...1), (\.bloomRadius, 0.5...4),
@@ -141,6 +151,32 @@ struct CRTSettings: Codable, Equatable, Sendable {
         var a = self, b = other
         a.preset = .custom; b.preset = .custom
         return a == b
+    }
+
+    /// The built-in preset `p` as `machine` uses it.
+    static func make(_ p: Preset, for machine: MachineKind) -> CRTSettings {
+        machine == .spectrum ? make(p) : makeNES(p)
+    }
+
+    /// The NES presets. Its picture has 240 lines instead of 296 and wider dots, so scanlines
+    /// are larger on screen and are kept gentler; `.pal` is the television of the NES's region.
+    private static func makeNES(_ p: Preset) -> CRTSettings {
+        var s = make(p)
+        switch p {
+        case .raw, .custom: break
+        case .sharp:
+            s.scanlines = 0.45; s.beamMin = 0.34; s.beamMax = 0.50; s.hSpot = 0.28
+            s.brightness = 1.1
+        case .pal:
+            s.lumaBandwidthMHz = 4.2; s.chromaBandwidthMHz = 1.3
+            s.phosphorDecay = 0.30; s.scanlines = 0.70; s.beamMin = 0.31; s.beamMax = 0.50; s.hSpot = 0.32
+            s.bloom = 0.12
+            s.maskStrength = 0.22; s.brightness = 1.12
+        case .worn:
+            s.lumaBandwidthMHz = 3.0; s.chromaBandwidthMHz = 0.9; s.dotCrawl = 0.85
+            s.scanlines = 0.65; s.beamMin = 0.36; s.beamMax = 0.62; s.hSpot = 0.48; s.brightness = 1.12
+        }
+        return s
     }
 
     static func make(_ p: Preset) -> CRTSettings {
@@ -189,8 +225,15 @@ struct AppPrefs: Codable, Equatable, Sendable {
     var glare = true
     /// Save a state when quitting and offer to resume it at the next launch.
     var autoSaveOnQuit = false
+    /// NES: exchange the two game controllers (player 1 and 2).
+    var swapControllers = false
+    /// NES: keyboard keys and gamepad buttons of both players.
+    var nesControls = NESControls.standard
 
     init() {}
+
+    /// Written by an earlier version: player 1's keys only.
+    private enum OldKeys: String, CodingKey { case nesKeys }
 
     /// Decodes field by field so prefs saved by older versions (missing keys) still load.
     init(from decoder: Decoder) throws {
@@ -209,15 +252,27 @@ struct AppPrefs: Codable, Equatable, Sendable {
         joystick = try c.decodeIfPresent(JoystickMode.self, forKey: .joystick) ?? d.joystick
         glare = try c.decodeIfPresent(Bool.self, forKey: .glare) ?? d.glare
         autoSaveOnQuit = try c.decodeIfPresent(Bool.self, forKey: .autoSaveOnQuit) ?? d.autoSaveOnQuit
+        swapControllers = try c.decodeIfPresent(Bool.self, forKey: .swapControllers) ?? d.swapControllers
+        if let v = try c.decodeIfPresent(NESControls.self, forKey: .nesControls) { nesControls = v }
+        else if let old = try? decoder.container(keyedBy: OldKeys.self).decode([Int].self, forKey: .nesKeys) {
+            nesControls = NESControls(player1Keys: old)
+        }
     }
 }
 
 enum Persist {
+    /// Test and snapshot runs leave the user's preferences and recent documents alone.
+    static let disabled: Bool = {
+        let e = ProcessInfo.processInfo.environment
+        return e["ZXSIM_NO_PERSIST"] != nil || e["ZXSIM_SNAPSHOT"] != nil
+    }()
+
     static func load<T: Decodable>(_ type: T.Type, key: String) -> T? {
         guard let d = UserDefaults.standard.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(T.self, from: d)
     }
     static func save<T: Encodable>(_ v: T, key: String) {
+        if disabled { return }
         if let d = try? JSONEncoder().encode(v) { UserDefaults.standard.set(d, forKey: key) }
     }
 }

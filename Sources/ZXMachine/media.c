@@ -11,6 +11,20 @@ static int ext_is(const char *name, const char *ext)
     return !*a && !*ext;
 }
 
+/* Preference order: tzx > tap > trd > scl > z80 > sna > wav. */
+uint8_t *zx_zip_extract_best(const uint8_t *z, size_t n, char *name_out, size_t name_cap,
+                             char *err, size_t el, size_t *out_len)
+{
+    static const char *const order[] = { "tzx", "tap", "trd", "scl", "z80", "sna", "wav" };
+    char e[128] = "";
+    uint8_t *r = zx_zip_extract(z, n, order, 7, name_out, name_cap, e, sizeof e, out_len);
+    if (!r && !strcmp(e, "No supported file inside the ZIP"))
+        zxm_set_err(err, el, "No supported file (tap, tzx, trd, scl, z80, sna, wav) inside the ZIP");
+    else if (!r)
+        zxm_set_err(err, el, e);
+    return r;
+}
+
 static int load_one(ZXMachine *m, const uint8_t *data, size_t len, const char *name, char *err, size_t el, int depth)
 {
     if (err && el) err[0] = 0;

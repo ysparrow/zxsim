@@ -44,3 +44,9 @@ against the Mac reference:
 Once the Mac file is the reference, a Windows run must report `golden: all hashes match`. Scenarios
 skipped for a missing ROM (`trdos_catalogue`) are ignored when comparing; generate on a machine that has
 `roms/trdos.rom` to include them.
+
+## NES
+
+`golden-nes.sha256` and `scripts/golden-nes-scenarios.txt` are the same for `nesrun`: screenshots, framebuffer hashes, stdout, WAV, `.sav` and the built test cartridges. Run with `scripts/golden.sh --nes [--generate] [NESRUN]` or `scripts\golden.ps1 -Nes`. The committed file was generated with clang on an Intel Mac. `.nesstate` files are not hashed (they hold the time of saving).
+
+The sound and the pictures do not depend on the maths library: the values taken from it are rounded, and none is close to a rounding boundary (smallest distances: resampler kernel 0.0004 of a Q15 step, filter coefficients 0.01 of a Q30 step, palette 0.0003 of an 8-bit step).

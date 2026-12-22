@@ -12,22 +12,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         NSApp.setActivationPolicy(.regular)
         buildMenus()
 
+        let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
+        pendingURLs += args.map { URL(fileURLWithPath: $0) }
+        // AppKit may deliver a command-line file through application(_:open:) as well.
+        var seen = Set<String>()
+        pendingURLs = pendingURLs.filter { seen.insert($0.standardizedFileURL.path).inserted }
+        // A NES file needs no Spectrum ROM.
+        let onlyNES = !pendingURLs.isEmpty && pendingURLs.allSatisfy(FileRouter.isNES)
+
         var rom = RomManager.find("48.rom")
-        if rom == nil {
-            rom = RomManager.prompt(name: "48.rom", title: "48K ROM not found",
-                                    message: "ZXSim needs the 16 KB ZX Spectrum 48K ROM image (48.rom). Choose the file; it will be copied to ~/Library/Application Support/ZXSim/.")
+        if rom == nil && !onlyNES {
+            var nesOnly = false
+            switch RomManager.promptAtLaunch() {
+            case .rom(let d): rom = d
+            case .nesOnly: nesOnly = true
+            case .quit: break
+            }
+            if rom == nil, ProcessInfo.processInfo.environment["ZXSIM_ALLOW_NO_ROM"] != nil {
+                logErr("no ROM: running with a blank ROM (ZXSIM_ALLOW_NO_ROM)")
+                rom = Data(count: 16384)
+            }
+            if rom == nil && !nesOnly { NSApp.terminate(nil); return }
         }
-        if rom == nil, ProcessInfo.processInfo.environment["ZXSIM_ALLOW_NO_ROM"] != nil {
-            logErr("no ROM: running with a blank ROM (ZXSIM_ALLOW_NO_ROM)")
-            rom = Data(count: 16384)
-        }
-        guard let rom else { NSApp.terminate(nil); return }
-        model.launch(rom: rom)
+        model.launch(rom: rom, initial: onlyNES ? .nes : .spectrum)
         launched = true
         NSApp.activate(ignoringOtherApps: true)
 
-        let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
-        pendingURLs += args.map { URL(fileURLWithPath: $0) }
         if !pendingURLs.isEmpty { model.open(urls: pendingURLs); pendingURLs = [] }
         else if ProcessInfo.processInfo.environment["ZXSIM_SNAPSHOT"] == nil {
             DispatchQueue.main.async { [model] in model.states.offerResume() }
@@ -58,6 +68,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             a.informativeText = "Use Tape > Save Recorded Tape As… (or Append to Current Tape File) first, or quit and lose them."
             a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Quit Anyway")
             if a.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+        }
+        if let error = model.flushNESBattery() {
+            logErr(error)
+            if ProcessInfo.processInfo.environment["ZXSIM_SNAPSHOT"] == nil {
+                let a = NSAlert()
+                a.messageText = "The NES game could not be saved"
+                a.informativeText = error
+                a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Quit Anyway")
+                if a.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+            }
         }
         model.states.autoSaveOnQuit()
         return .terminateNow
@@ -130,7 +150,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         // Machine
         main.addItem(submenu("Machine", [
+            item("ZX Spectrum 48K", #selector(selectSpectrum), "", []),
+            item("NES / Famicom", #selector(selectNES), "", []),
+            submenu("NES Region", NESRegionChoice.allCases.enumerated().map { item($0.element.title, #selector(setNESRegion(_:)), "", [], tag: $0.offset) }),
+            item("NES Controls…", #selector(showNESControls), "", []),
+            item("Swap Controllers", #selector(swapControllers), "", []),
+            .separator(),
             item("Reset", #selector(resetMachine), "r"),
+            item("Power Cycle", #selector(powerCycle), "", []),
             item("Pause", #selector(togglePause), "p", [.command, .option]),
             item("Turbo (toggle; hold Tab for warp)", #selector(toggleTurbo), "t", [.command, .shift]),
             .separator(),
@@ -176,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                  item("Aspect Correction (PAL pixel shape)", #selector(toggleAspect)),
                  item("Blend Frames to Display Rate", #selector(toggleBlend)),
                  item("Show Status Overlay", #selector(toggleStatus))]
+        disp.insert(item("Crop Overscan (NES)", #selector(toggleCrop)), at: disp.firstIndex { $0.action == #selector(toggleAspect) }!)
         let displayItem = submenu("Display", disp)
         main.addItem(displayItem)
         model.onProfilesChanged = { [weak self] in self?.rebuildProfileMenu() }
@@ -233,20 +261,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         guard launched, let a = menuItem.action else { return true }
         let s = model.status
         func check(_ on: Bool) { menuItem.state = on ? .on : .off }
+        let nes = model.machine == .nes
+        let usable = !(nes ? Self.spectrumOnly : Self.nesOnly).contains(a)
         switch a {
+        case #selector(selectSpectrum): check(!nes)
+        case #selector(selectNES): check(nes)
+        case #selector(setNESRegion(_:)):
+            let choice = NESRegionChoice.allCases[menuItem.tag]
+            if choice == .auto { menuItem.title = s.nes.hasCartridge ? "Auto (detected: \(s.nes.detectedRegion.title))" : "Auto" }
+            check(s.nes.regionChoice == choice)
+            return usable
+        case #selector(powerCycle): return usable && s.nes.hasCartridge
+        case #selector(swapControllers): check(model.prefs.swapControllers); return usable
+        case #selector(saveState), #selector(saveStateAs): return model.states.canSave
+        case #selector(resetMachine): return !nes || s.nes.hasCartridge
         case #selector(togglePause): check(model.paused)
         case #selector(toggleTurbo): check(model.turboToggled)
-        case #selector(toggleFastLoad): check(model.prefs.fastLoad)
-        case #selector(toggleFastSave): check(model.prefs.fastSave)
-        case #selector(toggleRecording): check(model.recordArmed)
-        case #selector(saveRecorded), #selector(insertRecorded), #selector(clearRecorded): return s.recordedBlocks > 0
-        case #selector(appendRecorded): return s.recordedBlocks > 0 && model.tapeURL != nil
-        case #selector(toggleAutoTape): check(model.prefs.autoTape)
-        case #selector(toggleAutoLoad): check(model.prefs.autoLoadTape)
-        case #selector(toggleTapeSound): check(model.prefs.tapeSound)
+        case #selector(toggleFastLoad): check(model.prefs.fastLoad); return usable
+        case #selector(toggleFastSave): check(model.prefs.fastSave); return usable
+        case #selector(toggleRecording): check(model.recordArmed); return usable
+        case #selector(saveRecorded), #selector(insertRecorded), #selector(clearRecorded): return usable && s.recordedBlocks > 0
+        case #selector(appendRecorded): return usable && s.recordedBlocks > 0 && model.tapeURL != nil
+        case #selector(toggleAutoTape): check(model.prefs.autoTape); return usable
+        case #selector(toggleAutoLoad): check(model.prefs.autoLoadTape); return usable
+        case #selector(toggleTapeSound): check(model.prefs.tapeSound); return usable
         case #selector(toggleMute): check(model.prefs.muted)
-        case #selector(setJoystick(_:)): check(model.prefs.joystick.rawValue == menuItem.tag)
-        case #selector(setPreset(_:)): check(model.profileLibrary.activeID == nil && Preset.allCases[menuItem.tag] == model.settings.preset)
+        case #selector(setJoystick(_:)): check(model.prefs.joystick.rawValue == menuItem.tag); return usable
+        case #selector(setPreset(_:)):
+            let p = Preset.allCases[menuItem.tag]
+            menuItem.title = p.title(for: model.lookMachine, palRegion: model.nesPALRegion)
+            check(model.profileLibrary.activeID == nil && p == model.settings.preset)
         case #selector(selectProfile(_:)):
             if let id = menuItem.representedObject as? UUID, let p = model.profileLibrary.profile(id: id) {
                 menuItem.title = model.profileLibrary.title(of: p, current: model.currentLook)
@@ -261,27 +305,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             }
             return model.activeProfileIsModified
         case #selector(setScale(_:)): check(model.prefs.windowScale == menuItem.tag)
-        case #selector(toggleAspect): check(model.prefs.aspectCorrection)
+        case #selector(toggleAspect):
+            menuItem.title = "Aspect Correction (\(nes ? "TV" : "PAL") pixel shape)"
+            check(model.prefs.aspectCorrection)
+        case #selector(toggleCrop): check(nes && model.cropsOverscan); return usable
         case #selector(toggleBlend): check(model.prefs.frameBlending)
         case #selector(toggleStatus): check(model.prefs.showStatus)
         case #selector(toggleGlare): check(model.prefs.glare)
         case #selector(toggleAutoSave): check(model.prefs.autoSaveOnQuit)
         case #selector(loadState): return model.states.hasQuickState
-        case #selector(ejectTape), #selector(tapeRewind): return s.tapePresent
-        case #selector(tapePlayStop): menuItem.title = s.tapePlaying ? "Stop" : "Play"; return s.tapePresent
-        case #selector(saveDisk(_:)), #selector(ejectDisk(_:)): return s.hasDisk[menuItem.tag]
+        case #selector(ejectTape), #selector(tapeRewind): return usable && s.tapePresent
+        case #selector(tapePlayStop): menuItem.title = s.tapePlaying ? "Stop" : "Play"; return usable && s.tapePresent
+        case #selector(saveDisk(_:)), #selector(ejectDisk(_:)): return usable && s.hasDisk[menuItem.tag]
         case #selector(insertDisk(_:)):
-            check(s.hasDisk[menuItem.tag]); return true
+            check(s.hasDisk[menuItem.tag]); return usable
         default: break
         }
-        return true
+        return usable
     }
+
+    private static let spectrumOnly: Set<Selector> = [
+        #selector(toggleFastLoad), #selector(toggleFastSave), #selector(toggleAutoLoad), #selector(toggleAutoTape),
+        #selector(toggleTapeSound), #selector(setJoystick(_:)), #selector(showKeyboard),
+        #selector(tapePlayStop), #selector(tapeRewind), #selector(showTapeBlocks), #selector(toggleRecording),
+        #selector(saveRecorded), #selector(appendRecorded), #selector(insertRecorded), #selector(clearRecorded),
+        #selector(insertDisk(_:)), #selector(saveDisk(_:)), #selector(ejectDisk(_:)), #selector(ejectTape),
+        #selector(loadTRDOSROM), #selector(exportSnapshot),
+    ]
+    private static let nesOnly: Set<Selector> = [#selector(setNESRegion(_:)), #selector(powerCycle), #selector(swapControllers),
+                                                 #selector(toggleCrop)]
 
     // MARK: Actions
 
+    @objc func selectSpectrum() { model.switchMachine(.spectrum) }
+    @objc func selectNES() { model.switchMachine(.nes) }
+    @objc func setNESRegion(_ s: NSMenuItem) { model.setNESRegion(NESRegionChoice.allCases[s.tag]) }
+    @objc func powerCycle() { model.powerCycle() }
+    @objc func showNESControls() { model.showNESControls() }
+    @objc func swapControllers() { model.prefs.swapControllers.toggle() }
+
     @objc func openFile() {
         let p = NSOpenPanel()
-        p.message = "Open a tape, disk image, snapshot or saved state"
+        p.message = "Open a tape, disk image, snapshot, NES ROM or saved state"
         p.allowedContentTypes = AppModel.fileExtensions.sorted().compactMap { UTType(filenameExtension: $0) }
         p.allowsOtherFileTypes = true
         p.allowsMultipleSelection = false
@@ -331,12 +396,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func manageProfiles() { model.manageProfiles() }
     @objc func showSettings() { model.settingsPanel.show() }
     @objc func setScale(_ s: NSMenuItem) { model.prefs.windowScale = s.tag; model.applyWindowScale() }
+    @objc func toggleCrop() { model.toggleCropOverscan() }
     @objc func toggleAspect() { model.prefs.aspectCorrection.toggle() }
     @objc func toggleBlend() { model.prefs.frameBlending.toggle() }
     @objc func toggleStatus() { model.prefs.showStatus.toggle() }
     @objc func toggleGlare() { model.prefs.glare.toggle() }
 
     @objc func showHelp() {
+        let controls = model.prefs.nesControls
+        func nesKeys(_ player: Int) -> String {
+            let k = NESControlsWindow.order.compactMap { b in
+                controls.key(.init(player, b)).map { "\(b.title) = \(KeyName.of($0))" }
+            }
+            return k.isEmpty ? "no keys" : k.joined(separator: ", ")
+        }
         let a = NSAlert()
         a.messageText = "Keyboard mapping"
         a.informativeText = """
@@ -349,7 +422,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         Tab (hold) = turbo.  ⌥⌘K shows an on-screen keyboard.
         Left Option = joystick fire in joystick modes.
         Gamepads work as a Kempston joystick.
-        Drop .tap .tzx .wav .trd .scl .sna .z80 .zxstate or .zip files on the window.
+        Drop .tap .tzx .wav .trd .scl .sna .z80 .zxstate .nes .nesstate or .zip files on the window.
+
+        NES player 1: \(nesKeys(0)).
+        NES player 2: \(nesKeys(1)).
+        Machine > NES Controls… changes the keys and gamepad buttons of both players.
+        Tab (hold) = turbo.  ⌘R = the reset button; Machine > Power Cycle switches off and on.
+        The first gamepad is player 1, the second player 2 (Machine > Swap Controllers exchanges them).
         """
         a.runModal()
     }

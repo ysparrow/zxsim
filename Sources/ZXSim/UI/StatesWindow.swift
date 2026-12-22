@@ -21,7 +21,7 @@ final class StatesWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, 
     }()
 
     override init() {
-        window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 440),
+        window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 440),
                          styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
         super.init()
         window.title = "Saved States"
@@ -34,7 +34,8 @@ final class StatesWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, 
         let c0 = NSTableColumn(identifier: .init("program")); c0.title = "Program"; c0.width = 230; c0.minWidth = 160
         let c1 = NSTableColumn(identifier: .init("kind")); c1.title = "Kind"; c1.width = 90; c1.minWidth = 70
         let c2 = NSTableColumn(identifier: .init("date")); c2.title = "Saved"; c2.width = 190; c2.minWidth = 150
-        [c0, c1, c2].forEach { table.addTableColumn($0) }
+        let cm = NSTableColumn(identifier: .init("machine")); cm.title = "Machine"; cm.width = 70; cm.minWidth = 60
+        [c0, cm, c1, c2].forEach { table.addTableColumn($0) }
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         table.dataSource = self; table.delegate = self
         table.rowHeight = 74
@@ -132,9 +133,11 @@ final class StatesWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, 
         case "program":
             let cell = StateCell()
             cell.configure(title: e.summary.title.isEmpty ? e.url.deletingPathExtension().lastPathComponent : e.summary.title,
-                           detail: e.contents.isEmpty ? e.url.lastPathComponent : e.contents + " · " + Self.played(e.summary.frames),
+                           detail: e.summary.machine == .nes ? Self.played(e.summary.frames, fps: 60.1)
+                               : e.contents.isEmpty ? e.url.lastPathComponent : e.contents + " · " + Self.played(e.summary.frames),
                            image: image(for: e))
             return cell
+        case "machine": return Self.label(e.summary.machine == .nes ? "NES" : "Spectrum", secondary: true)
         case "kind": return Self.label(e.kind.rawValue, secondary: true)
         default: return Self.label(Self.dateFormat.string(from: e.date), secondary: true)
         }
@@ -154,8 +157,8 @@ final class StatesWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, 
     }
 
     /// "12 min of play" from the frame counter (50.08 frames/s).
-    private static func played(_ frames: UInt64) -> String {
-        let s = Int(Double(frames) / 50.08)
+    private static func played(_ frames: UInt64, fps: Double = 50.08) -> String {
+        let s = Int(Double(frames) / fps)
         if s < 90 { return "\(s) s emulated" }
         return "\(s / 60) min emulated"
     }

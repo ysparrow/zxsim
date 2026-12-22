@@ -14,6 +14,14 @@ final class UnfairLock: @unchecked Sendable {
     }
 }
 
+/// Result handed from the emulation thread back to a blocked caller (quit time).
+final class Box<T: Sendable>: @unchecked Sendable {
+    private let lock = UnfairLock()
+    private var value: T?
+    func set(_ v: T) { lock.withLock { value = v } }
+    func get() -> T? { lock.withLock { value } }
+}
+
 func logErr(_ s: String) {
     FileHandle.standardError.write(Data(("[ZXSim] " + s + "\n").utf8))
 }
@@ -84,6 +92,23 @@ enum RomManager {
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         return choose(name: name)
+    }
+
+    enum LaunchChoice { case rom(Data), nesOnly, quit }
+
+    /// At launch without 48.rom: choose it, go on with the NES only, or quit.
+    static func promptAtLaunch() -> LaunchChoice {
+        let alert = NSAlert()
+        alert.messageText = "48K ROM not found"
+        alert.informativeText = "The ZX Spectrum needs the 16 KB 48K ROM image (48.rom). Choose the file; it will be copied to ~/Library/Application Support/ZXSim/. You can also go on with only the NES."
+        alert.addButton(withTitle: "Choose File…")
+        alert.addButton(withTitle: "NES Only")
+        alert.addButton(withTitle: "Quit")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return choose(name: "48.rom").map { .rom($0) } ?? .quit
+        case .alertSecondButtonReturn: return .nesOnly
+        default: return .quit
+        }
     }
 
     static func choose(name: String) -> Data? {

@@ -56,5 +56,7 @@ macro(zx_fetch_doctest)
   FetchContent_Declare(doctest
     GIT_REPOSITORY https://github.com/doctest/doctest.git
     GIT_TAG ${ZX_DOCTEST_TAG} GIT_SHALLOW TRUE)
+  # doctest 2.4.11 declares CMake < 3.5, which CMake 4 refuses.
+  set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
   FetchContent_MakeAvailable(doctest)   # target: doctest::doctest
 endmacro()

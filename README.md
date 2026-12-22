@@ -2,6 +2,8 @@
 
 ZXSim is a ZX Spectrum 48K emulator for macOS, Windows and Linux. It aims for cycle-exact timing: the ULA draws the screen as a beam that moves with the CPU T-states. Border effects, multicolour and other raster tricks in old demos therefore appear as they did on real hardware. A Metal CRT shader then reproduces how a PAL TV showed the picture, including colour blending of dithered pixels, scanlines, phosphor afterglow, a shadow mask and curvature.
 
+On macOS it also runs **NES / Famicom** games (`.nes`, also zipped), with battery saves and saved states. Windows and Linux have the NES core and the headless [`nesrun`](docs/NESRUN.md), but the desktop app does not run NES games yet. No NES ROMs are included.
+
 - **Loads:** `.tap`, `.tzx`, `.wav` tapes, Beta 128 / TR-DOS disks (`.trd`, `.scl`), `.sna` / `.z80` snapshots, and `.zip` archives containing any of these.
 - **Saves:** save and resume a game at any moment (File → Save State, ⌘S): memory, tape position and disks come back exactly. Saved states are `.zxstate` files that the headless runner replays too. Standard `.z80` snapshots can be exported.
 - **Saving to tape:** BASIC `SAVE` (instantly or in real time) and programs with their own saver are recorded and written as `.tap` or `.tzx`; see [Saving to tape](docs/USER_GUIDE.md#saving-to-tape).
@@ -39,6 +41,7 @@ The PC keyboard: SYMBOL SHIFT is **Ctrl** or Right Shift, CAPS SHIFT is Left Shi
 - [Building](docs/BUILDING.md): toolchain, build, app bundle, ROMs
 - [User guide](docs/USER_GUIDE.md): running programs, keyboard, tapes, disks, saving and resuming, display/CRT settings, menus
 - [Headless runner (zxrun)](docs/ZXRUN.md): scripted runs, screenshots, screen text, for testing and debugging
+- [Headless NES runner (nesrun)](docs/NESRUN.md)
 - [Testing](docs/TESTING.md): test suites and how to run them
 - [Emulation internals](docs/EMULATION.md): timing model, ULA beam, contention, floating bus, audio, tape, disk
 - [Architecture](docs/ARCHITECTURE.md): modules and their contracts

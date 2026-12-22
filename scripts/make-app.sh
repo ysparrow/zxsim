@@ -21,9 +21,17 @@ for e in $EXTS; do
   DOCS="$DOCS<dict><key>CFBundleTypeName</key><string>ZX Spectrum .$e file</string><key>CFBundleTypeExtensions</key><array><string>$e</string></array><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string></dict>"
 done
 
+for e in nes; do
+  DOCS="$DOCS<dict><key>CFBundleTypeName</key><string>NES .$e file</string><key>CFBundleTypeExtensions</key><array><string>$e</string></array><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string></dict>"
+done
+
 # ZXSim's own saved-state files (.zxstate): ZXSim owns the type and exports its UTI.
 DOCS="$DOCS<dict><key>CFBundleTypeName</key><string>ZXSim saved state</string><key>CFBundleTypeExtensions</key><array><string>zxstate</string></array><key>LSItemContentTypes</key><array><string>com.zxsim.zxstate</string></array><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Owner</string></dict>"
 UTIS="<dict><key>UTTypeIdentifier</key><string>com.zxsim.zxstate</string><key>UTTypeDescription</key><string>ZXSim saved state</string><key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>zxstate</string></array></dict></dict>"
+
+# NES saved states (.nesstate), also ZXSim's own type.
+DOCS="$DOCS<dict><key>CFBundleTypeName</key><string>ZXSim NES saved state</string><key>CFBundleTypeExtensions</key><array><string>nesstate</string></array><key>LSItemContentTypes</key><array><string>com.zxsim.nesstate</string></array><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Owner</string></dict>"
+UTIS="$UTIS<dict><key>UTTypeIdentifier</key><string>com.zxsim.nesstate</string><key>UTTypeDescription</key><string>ZXSim NES saved state</string><key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>nesstate</string></array></dict></dict>"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

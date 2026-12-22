@@ -4,7 +4,7 @@
 
 #include "zxmachine.h"
 #include "z80.h"
-#include "zxinflate.h"
+#include "zxarchive.h"
 #include "tape_rec.h"
 #include <stdlib.h>
 #include <string.h>
@@ -139,7 +139,7 @@ int      zx_snapshot_load_sna(ZXMachine *m, const uint8_t *d, size_t n, char *er
 int      zx_snapshot_load_z80(ZXMachine *m, const uint8_t *d, size_t n, char *err, size_t el);
 void     zxm_set_err(char *err, size_t el, const char *msg);
 
-/* zip.c: extracts the best supported entry. Returns malloc'd data or NULL. */
+/* media.c: extracts the best supported entry. Returns malloc'd data or NULL. */
 uint8_t *zx_zip_extract_best(const uint8_t *zip, size_t zlen, char *name_out, size_t name_cap,
                              char *err, size_t el, size_t *out_len);
 

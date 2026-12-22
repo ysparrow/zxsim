@@ -33,22 +33,28 @@ ZXSim is a SwiftPM package. The emulation code is plain C11 that depends only on
 - `snapshot.c`: `.sna` / `.z80` load and `.z80` v3 save.
 - `state.c`: save states (`.zxstate`): chunked, checksummed, exact; see [EMULATION.md](EMULATION.md#save-states-zxstate). `ZXTape` and `ZXBeta` each have a `state.c` that serialises their own state.
 - `tape_rec.c`: SAVE: the SA-BYTES trap, MIC edge recording, the recorded tape.
-- `zip.c`, `media.c`: archive reader and `zx_machine_load_file` dispatch.
+- `media.c`: ZIP dispatch (the reader is in `Sources/ZXArchive`) and `zx_machine_load_file` dispatch.
 - `machine_internal.h`: timing constants (see [EMULATION.md](EMULATION.md)).
 
 ## App (Sources/ZXSim)
 
-- **Threads:** the emulation runs on a dedicated thread (`Emu/Emulator.swift`) that owns the `ZXMachine`.
+- **Threads:** the emulation runs on a dedicated thread (`Emu/Emulator.swift`) that owns the machines.
+  - Each machine is a `MachineCore` (`Emu/MachineCore.swift`); `Emu/SpectrumCore.swift` wraps the `ZXMachine`. Only the active core runs (`EmuCommand.activate`); machine-specific commands reach their own core (`EmuCommand.target`), and unsaved disks and recordings stay in `EmuStatus` whichever core is active.
   - The UI sends commands to it through a lock-protected queue; nothing else calls into the machine.
-  - Finished frames go to the renderer through a triple buffer (`Emu/FrameMailbox.swift`).
-  - Audio goes through a ring buffer (`Audio/AudioOutput.swift`, AVAudioEngine). Its fill level paces emulation at 50.08 Hz.
+  - Finished frames go to the renderer through a triple buffer (`Emu/FrameMailbox.swift`); each carries a `FrameFormat` (machine, size, bytes per pixel, pixel aspect, frame duration).
+  - Audio goes through a ring buffer (`Audio/AudioOutput.swift`, AVAudioEngine). Its fill level paces emulation at the machine's frame rate (50.08 Hz for the Spectrum).
 - **Rendering:** `Video/Renderer.swift` uses Metal; `Resources/CRT.metal` is compiled at run time. The passes are:
   - palette;
-  - PAL composite low-pass, at the 7 MHz pixel clock;
+  - PAL composite low-pass, at the 7 MHz pixel clock (Spectrum, `frame_fs`), or the NES composite decoder (`nes_frame_fs`, below);
   - phosphor persistence, per emulated frame;
   - frame blending to the display rate;
   - bloom;
   - beam, mask and geometry, per display refresh.
+
+  Textures follow the frame's `FrameFormat`. The processed image can be wider than the source (`hScale`, 2 for the NES); beam widths and jitter stay in source pixels. Frame blending is skipped when the display rate is an integer multiple of the content rate (`Video/FrameBlend.swift`).
+- **NES in the app:** `Emu/NESCore.swift` wraps `NESMachine`, writes the battery saves and swaps cartridges and states; `Emu/NESSaves.swift` holds the save folder, the ROM index (CRC → file and region) and the routing of files to a machine; `Input/NESInput.swift` maps keys and pads; `App/AppModel+Machines.swift` switches machines.
+- **NES composite picture:** `nes_frame_fs` decodes the PPU signal (12 samples per subcarrier cycle, 8 per dot NTSC, 10 PAL/Dendy) into two output pixels per dot. `Video/NESComposite.swift` computes on the CPU the table of samples (from `nes_signal_sample`), the demodulation references (those of `colour.c`) and the kernels. Every kernel sums to 1/12 over each residue class of the sample index, so it is exact at DC and zero at the subcarrier and its harmonics: flat areas decode to `nes_palette_rgb`. Luma is a blend of a low-pass of the colours' mean levels (no crawl) and a notched low-pass of the signal (`dotCrawl`). PAL mirrors the colour generator on odd lines and averages chroma with the line above.
+- **A look per machine:** `Settings/MachineDisplay.swift` (storage) and `App/AppModel+Looks.swift` (swapping on a machine switch, overscan crop).
 - **Input:** `Input/` maps Mac key codes onto the 8×5 matrix and handles joystick modes and GameController pads.
 - **UI:** `App/`, `UI/` and `Settings/` hold the menus, the settings panel, the tape block list, the on-screen keyboard and the persisted settings.
 - **Save states:** `App/StateManager.swift` implements the File menu items and the auto-save. `Emu/StateSupport.swift` wraps the C API, renders the thumbnail and manages the States folder. `UI/StatesWindow.swift` is the browser. The machine is only touched by the `saveState`, `loadState` and `exportZ80` commands on the emulation thread.
@@ -81,3 +87,17 @@ Portable C++17 port of `Sources/zxrun/main.swift` with the same options and outp
 - Contract headers only gain functions; existing signatures stay unchanged.
 - Times are T-states at 3.5 MHz. A frame is 69888 T; a line is 224 T.
 - Every module has its own XCTest suite ([TESTING.md](TESTING.md)).
+
+## NES / Famicom
+
+`M6502` (`Sources/M6502`, cycle-exact 2A03) and `NESMachine` (`Sources/NESMachine`, contract `include/nesmachine.h`; `include/nesdebug.h` for tools and tests) sit beside the Spectrum targets and share only `ZXArchive`. The headless runner is `tools/nesrun` ([NESRUN.md](NESRUN.md)), built by both SwiftPM and CMake.
+
+- `machine.c`: CPU bus, open bus, controllers, clocks, public API. A CPU cycle is 12/16/15 master clocks and a PPU dot 4/5/5 (NTSC/PAL/Dendy). Every CPU bus callback runs the PPU up to the access point, performs the access, then runs it to the end of the cycle.
+- `ppu.c`: dot-by-dot PPU with the real fetch pipeline, sprite evaluation and address bus.
+- `dma.c`: OAM DMA (DMC DMA goes here too). `apu.c`: stub that produces silence.
+- `cart.c`: iNES / NES 2.0 / zip loading, region detection, bank helpers. `mappers.c` and one `mapperNNN.c` per family (the list is in [EMULATION.md](EMULATION.md#cartridges)): a `const NESMapperOps` table each, listed in `nes_internal.h`.
+- `colour.c`: composite signal levels and the decoded palette. `state.c`: save states (`.nesstate`); see [EMULATION.md](EMULATION.md#save-states-nesstate).
+
+All emulation state is plain data in `nes_internal.h`. Tests: `Tests/c/nes` (`nesmachine_tests` with ROMs built in code; `nesmachine_testroms_tests` over the downloaded test ROMs, with a named list of expected failures).
+
+Known simplifications: a cold start has no PPU warm-up (as on a Famicom; reset does have it); no OAMADDR corruption glitches; PAL's forced OAM refresh in vblank is not emulated; `$2006` reaches `v` three dots late, but `$2007` increments are immediate.

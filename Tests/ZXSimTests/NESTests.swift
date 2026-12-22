@@ -413,8 +413,90 @@ final class NESInputTests: XCTestCase {
             (kVK_RightArrow, NESInput.right), (kVK_ANSI_X, NESInput.a), (kVK_ANSI_Z, NESInput.b),
             (kVK_Return, NESInput.start), (kVK_RightShift, NESInput.select),
         ]
-        for (k, b) in expected { XCTAssertEqual(NESInput.button(keyCode: k), b) }
-        for k in [kVK_Shift, kVK_Tab, kVK_ANSI_A, kVK_Space] { XCTAssertEqual(NESInput.button(keyCode: k), 0) }
+        let map = NESKeyMap.standard
+        for (k, b) in expected { XCTAssertEqual(map.button(keyCode: k), b) }
+        for k in [kVK_Shift, kVK_Tab, kVK_ANSI_A, kVK_Space] { XCTAssertEqual(map.button(keyCode: k), 0) }
+    }
+
+    func testRedefinedKeysAreStoredAndNeverShared() throws {
+        var map = NESKeyMap.standard
+        XCTAssertNil(map.assign(kVK_ANSI_W, to: .up))
+        XCTAssertEqual(map.button(keyCode: kVK_ANSI_W), NESInput.up)
+        XCTAssertEqual(map.button(keyCode: kVK_UpArrow), 0)
+        XCTAssertEqual(map.assign(kVK_ANSI_Z, to: .a), .b, "B had Z")
+        XCTAssertEqual(map.button(keyCode: kVK_ANSI_Z), NESInput.a)
+        XCTAssertEqual(map.button(keyCode: kVK_ANSI_X), NESInput.b, "and takes the old key of A")
+        XCTAssertNil(map.assign(kVK_ANSI_Z, to: .a), "the same key again changes nothing")
+        for k in [kVK_Tab, kVK_Escape, kVK_Command, kVK_CapsLock, 500] { map.assign(k, to: .a) }
+        XCTAssertEqual(map.key(.a), kVK_ANSI_Z)
+
+        var prefs = AppPrefs()
+        prefs.nesKeys = map; prefs.muted = true
+        XCTAssertEqual(try JSONDecoder().decode(AppPrefs.self, from: JSONEncoder().encode(prefs)), prefs)
+        for bad in ["[1,2]", "[1,1,2,3,4,5,6,7]", "[48,1,2,3,4,5,6,7]", "\"x\"", "null"] {
+            let p = try JSONDecoder().decode(AppPrefs.self, from: Data("{\"muted\":true,\"nesKeys\":\(bad)}".utf8))
+            XCTAssertEqual(p.nesKeys, .standard, bad)
+            XCTAssertTrue(p.muted, "the other preferences survive")
+        }
+        XCTAssertEqual(try JSONDecoder().decode(AppPrefs.self, from: Data("{}".utf8)).nesKeys, .standard)
+    }
+
+    private func event(_ type: NSEvent.EventType, _ code: Int, flags: UInt = 0) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .init(rawValue: flags), timestamp: 0, windowNumber: 0,
+                                       context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code)))
+    }
+
+    func testInputManagerUsesTheRedefinedKeys() throws {
+        let input = InputManager()
+        var pads: [UInt8] = []
+        input.send = { if case .nesPads(let a, _) = $0 { pads.append(a) } }
+        input.machine = .nes
+        input.keyDown(try event(.keyDown, kVK_ANSI_X))
+        var map = NESKeyMap.standard
+        map.assign(kVK_Option, to: .a); map.assign(kVK_Space, to: .select)
+        input.nesKeyMap = map
+        XCTAssertEqual(pads, [NESInput.a, 0], "a held key is let go when the keys change")
+        input.keyDown(try event(.keyDown, kVK_ANSI_X))
+        XCTAssertEqual(pads.count, 2, "X does nothing any more")
+        input.flagsChanged(try event(.flagsChanged, kVK_Option, flags: 0x80020))
+        input.keyDown(try event(.keyDown, kVK_Space))
+        input.flagsChanged(try event(.flagsChanged, kVK_RightShift, flags: 0xA0024))
+        input.flagsChanged(try event(.flagsChanged, kVK_Option, flags: 0x20004))
+        input.keyUp(try event(.keyUp, kVK_Space))
+        XCTAssertEqual(pads.dropFirst(2), [NESInput.a, NESInput.a | NESInput.select, NESInput.select, 0])
+    }
+
+    func testKeysWindow() throws {
+        var stored = NESKeyMap.standard
+        let w = NESKeysWindow(map: stored) { stored = $0 }
+        w.window.sendEvent(try event(.keyDown, kVK_ANSI_W))
+        XCTAssertEqual(stored, .standard, "keys count only after a click")
+        w.wait(for: .start)
+        w.window.sendEvent(try event(.keyDown, kVK_Tab))
+        XCTAssertEqual(w.waiting, .start, "Tab is refused and the window still waits")
+        w.window.sendEvent(try event(.flagsChanged, kVK_Control, flags: 0x40001))
+        XCTAssertEqual(stored.key(.start), kVK_Control)
+        XCTAssertNil(w.waiting)
+        w.wait(for: .a)
+        w.window.sendEvent(try event(.keyDown, kVK_Escape))
+        XCTAssertNil(w.waiting)
+        XCTAssertEqual(stored.key(.a), kVK_ANSI_X, "Esc leaves the key alone")
+
+        w.setAll()
+        let keys = [kVK_ANSI_W, kVK_ANSI_S, kVK_ANSI_A, kVK_ANSI_D, kVK_ANSI_K, kVK_ANSI_J, kVK_Space, kVK_Return]
+        for k in keys { w.window.sendEvent(try event(.keyDown, k)) }
+        XCTAssertEqual(NESKeysWindow.order.map(stored.key), keys)
+        XCTAssertNil(w.waiting)
+        w.useDefaults()
+        XCTAssertEqual(stored, .standard)
+    }
+
+    func testKeyNames() {
+        XCTAssertEqual(KeyName.of(kVK_RightShift), "Right Shift")
+        XCTAssertEqual(KeyName.of(kVK_UpArrow), "↑")
+        XCTAssertEqual(KeyName.of(kVK_ANSI_5), KeyName.of(kVK_ANSI_Keypad5).replacingOccurrences(of: "Keypad ", with: ""))
+        let names = (0..<128).filter(NESKeyMap.isUsable).map(KeyName.of)
+        XCTAssertFalse(names.contains(""))
     }
 
     func testPadButtons() {

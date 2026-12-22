@@ -227,6 +227,7 @@ struct AppPrefs: Codable, Equatable, Sendable {
     var autoSaveOnQuit = false
     /// NES: exchange the two game controllers (player 1 and 2).
     var swapControllers = false
+    var nesKeys = NESKeyMap.standard
 
     init() {}
 
@@ -248,6 +249,7 @@ struct AppPrefs: Codable, Equatable, Sendable {
         glare = try c.decodeIfPresent(Bool.self, forKey: .glare) ?? d.glare
         autoSaveOnQuit = try c.decodeIfPresent(Bool.self, forKey: .autoSaveOnQuit) ?? d.autoSaveOnQuit
         swapControllers = try c.decodeIfPresent(Bool.self, forKey: .swapControllers) ?? d.swapControllers
+        nesKeys = try c.decodeIfPresent(NESKeyMap.self, forKey: .nesKeys) ?? d.nesKeys
     }
 }
 

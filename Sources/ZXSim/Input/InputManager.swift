@@ -17,6 +17,10 @@ final class InputManager {
     }
     /// NES: the second controller drives player 1 and the first player 2.
     var swapControllers = false { didSet { if swapControllers != oldValue && machine == .nes { sendPads() } } }
+    /// NES: the keyboard keys of player 1. Held keys are let go when it changes.
+    var nesKeyMap = NESKeyMap.standard {
+        didSet { if nesKeyMap != oldValue { nesKeys.removeAll(); if machine == .nes { sendPads() } } }
+    }
     var onTurbo: (Bool) -> Void = { _ in }
     var onMatrixChange: (Set<MatrixKey>) -> Void = { _ in }
 
@@ -42,7 +46,7 @@ final class InputManager {
         if e.modifierFlags.contains(.command) { return }
         if e.isARepeat { return }
         if machine == .nes {
-            if NESInput.button(keyCode: code) != 0 { nesKeys.insert(code); sendPads() }
+            if nesKeyMap.button(keyCode: code) != 0 { nesKeys.insert(code); sendPads() }
             return
         }
         // Only the left Shift (CAPS SHIFT) selects the shifted punctuation; Right Shift is SYMBOL SHIFT.
@@ -60,12 +64,18 @@ final class InputManager {
         if held.removeValue(forKey: code) != nil { recompute() }
     }
 
-    func flagsChanged(_ e: NSEvent) {
+    /// The modifier keys that are down after a flagsChanged event.
+    static func modifierKeys(_ e: NSEvent) -> Set<Int> {
         let raw = e.modifierFlags.rawValue
         var mods = Set<Int>()
-        for (code, mask) in Self.modBits where raw & mask != 0 { mods.insert(code) }
+        for (code, mask) in modBits where raw & mask != 0 { mods.insert(code) }
         // Fallback for keyboards that don't report device bits: use the generic flag.
         if raw & 0x26 == 0 && e.modifierFlags.contains(.shift) { mods.insert(Int(e.keyCode) == kVK_RightShift ? kVK_RightShift : kVK_Shift) }
+        return mods
+    }
+
+    func flagsChanged(_ e: NSEvent) {
+        let mods = Self.modifierKeys(e)
         if mods != modifiers {
             modifiers = mods
             if machine == .nes { sendPads() } else { recompute() }
@@ -77,8 +87,7 @@ final class InputManager {
     func setNESControllers(_ pads: [PadButtons]) { nesControllers = pads; sendPads() }
 
     private func sendPads() {
-        var keys = nesKeys.reduce(UInt8(0)) { $0 | NESInput.button(keyCode: $1) }
-        if modifiers.contains(kVK_RightShift) { keys |= NESInput.button(keyCode: kVK_RightShift) }
+        let keys = nesKeys.union(modifiers).reduce(UInt8(0)) { $0 | nesKeyMap.button(keyCode: $1) }
         let p = NESInput.ports(keyboard: keys, pads: nesControllers, swapped: swapControllers)
         if p != sentPads { sentPads = p; send(.nesPads(p.0, p.1)) }
     }

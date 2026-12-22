@@ -153,6 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             item("ZX Spectrum 48K", #selector(selectSpectrum), "", []),
             item("NES / Famicom", #selector(selectNES), "", []),
             submenu("NES Region", NESRegionChoice.allCases.enumerated().map { item($0.element.title, #selector(setNESRegion(_:)), "", [], tag: $0.offset) }),
+            item("NES Keys…", #selector(showNESKeys), "", []),
             item("Swap Controllers", #selector(swapControllers), "", []),
             .separator(),
             item("Reset", #selector(resetMachine), "r"),
@@ -340,6 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func selectNES() { model.switchMachine(.nes) }
     @objc func setNESRegion(_ s: NSMenuItem) { model.setNESRegion(NESRegionChoice.allCases[s.tag]) }
     @objc func powerCycle() { model.powerCycle() }
+    @objc func showNESKeys() { model.nesKeysWindow.show() }
     @objc func swapControllers() { model.prefs.swapControllers.toggle() }
 
     @objc func openFile() {
@@ -401,6 +403,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc func toggleGlare() { model.prefs.glare.toggle() }
 
     @objc func showHelp() {
+        let map = model.prefs.nesKeys
+        let nesKeys = NESKeysWindow.order.map { "\($0.title) = \(KeyName.of(map.key($0)))" }.joined(separator: ", ")
         let a = NSAlert()
         a.messageText = "Keyboard mapping"
         a.informativeText = """
@@ -415,7 +419,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         Gamepads work as a Kempston joystick.
         Drop .tap .tzx .wav .trd .scl .sna .z80 .zxstate .nes .nesstate or .zip files on the window.
 
-        NES (player 1): arrows = D-pad, X = A, Z = B, Return = Start, Right Shift = Select.
+        NES (player 1): \(nesKeys).
+        Machine > NES Keys… changes them.
         Tab (hold) = turbo.  ⌘R = the reset button; Machine > Power Cycle switches off and on.
         Gamepads: the first is player 1 (with the keyboard), the second player 2
         (Machine > Swap Controllers exchanges them). Bottom/top face button = A, left/right = B,

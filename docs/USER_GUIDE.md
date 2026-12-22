@@ -204,7 +204,7 @@ The picture is described under [NES picture](#nes-picture). For what is not emul
 A file that cannot be loaded leaves the running game as it was.
 
 ### Keys and controllers
-| Key (player 1) | Button |
+| Key (player 1, standard) | Button |
 |---|---|
 | Arrow keys | D-pad |
 | X | A |
@@ -212,6 +212,8 @@ A file that cannot be loaded leaves the running game as it was.
 | Return | Start |
 | Right Shift | Select |
 | Tab (hold) | warp speed |
+
+**Machine → NES Keys…** changes them: click a button's key, then press the new one (Esc cancels). **Set All…** goes through all eight. If the key belonged to another button, the two buttons swap keys. Shift, Control and Option work too, left and right separately; Tab, Esc, Caps Lock, Fn and ⌘ cannot be used. The keys are the same for all games and are kept with the preferences. macOS may take some combinations for itself, such as Control with an arrow key (Mission Control).
 
 Keys are taken by their position on the keyboard. The first game controller is player 1 too (together with the keyboard), the second is player 2. The bottom and top face buttons are A, the left and right ones B; Menu is Start and Options is Select. **Machine → Swap Controllers** exchanges the two controllers, so that with one controller the keyboard is player 1 and the controller player 2. Opposite directions pressed together are ignored, as a real D-pad cannot do that.
 

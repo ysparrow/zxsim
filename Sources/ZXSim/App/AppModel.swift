@@ -56,6 +56,7 @@ final class AppModel: NSObject, NSWindowDelegate {
     var gameView: GameView!
     var settingsPanel: SettingsPanel!
     let tapeWindow = TapeBlockWindow()
+    private(set) lazy var nesKeysWindow = NESKeysWindow(map: prefs.nesKeys) { [weak self] in self?.prefs.nesKeys = $0 }
     let keyboardOverlay = KeyboardOverlay()
     lazy var states = StateManager(model: self)
     var status = EmuStatus()
@@ -154,6 +155,7 @@ final class AppModel: NSObject, NSWindowDelegate {
         emulator.start()
         if machine == .nes { emulator.send(.activate(.nes)) }
         input.swapControllers = prefs.swapControllers
+        input.nesKeyMap = prefs.nesKeys
         applyPrefs(old: nil)
         if spectrumAvailable, let d = RomManager.find("trdos.rom") { loadTRDOS(d) }
 
@@ -236,6 +238,7 @@ final class AppModel: NSObject, NSWindowDelegate {
         renderer?.aspectCorrection = prefs.aspectCorrection
         guard emulator != nil else { return }
         if old?.swapControllers != prefs.swapControllers { input.swapControllers = prefs.swapControllers }
+        if old?.nesKeys != prefs.nesKeys { input.nesKeyMap = prefs.nesKeys }
         if spectrumAvailable { sendSpectrumPrefs(old: old) }
         if old?.muted != prefs.muted { audio.setMuted(prefs.muted) }
         if old?.joystick != prefs.joystick { input.joystick = prefs.joystick }

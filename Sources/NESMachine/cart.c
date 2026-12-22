@@ -111,6 +111,7 @@ static int parse(NESCart *c, const uint8_t *d, size_t len, const char *name, int
     }
     if (!chr && !chr_ram) chr_ram = 8192;
     if (mapper == 4 && submapper == 1 && !prg_ram) prg_ram = 1024;     /* inside the MMC6 */
+    if (mapper == 5 && !nes20) prg_ram = 65536;         /* iNES cannot say: the most there is */
 
     if (!prg) { set_err(err, el, "The image has no PRG ROM"); return 0; }
     if (prg > MAX_ROM || chr > MAX_ROM) { set_err(err, el, "ROM size in the header is too large"); return 0; }
@@ -178,7 +179,8 @@ static int parse(NESCart *c, const uint8_t *d, size_t len, const char *name, int
     }
     if (in->battery) {
         c->battery_size = prg_nv ? prg_nv : prg_ram;
-        c->battery_offset = prg_ram - c->battery_size;
+        /* The MMC5's battery backed chip is the one at bank 0. */
+        c->battery_offset = mapper == 5 ? 0 : prg_ram - c->battery_size;
     }
     return 1;
 }
@@ -223,8 +225,9 @@ void nes_cart_power(NESCart *c)
     if (c->chr_ram) memset(c->chr_ram, 0, c->chr_ram_size);
     if (c->prg_ram) {
         /* Battery RAM survives. */
-        const uint32_t end = c->battery_size ? c->battery_offset : c->prg_ram_size;
-        if (end) memset(c->prg_ram, 0, end);
+        const uint32_t from = c->battery_offset ? 0 : c->battery_size;
+        const uint32_t end = c->battery_offset ? c->battery_offset : c->prg_ram_size;
+        if (end > from) memset(c->prg_ram + from, 0, end - from);
         if (c->has_trainer && c->prg_ram_size >= 0x1200) memcpy(c->prg_ram + 0x1000, c->trainer, 512);
     }
     memset(c->vram, 0, sizeof c->vram);

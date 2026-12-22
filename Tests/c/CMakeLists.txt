@@ -45,10 +45,12 @@ foreach(data nestest vectors)
 endforeach()
 
 zx_add_test_suite(nesmachine_tests LIB zx::nesmachine
-  SOURCES nes/nesmachine_tests.cpp nes/nesmachine_rom_tests.cpp
+  SOURCES nes/nesmachine_tests.cpp nes/nesmachine_mapper_tests.cpp nes/nesmachine_rom_tests.cpp
   ARGS --test-suite-exclude=testroms)
 find_package(Threads REQUIRED)
 target_link_libraries(nesmachine_tests PRIVATE Threads::Threads)
+# The mapper tests use the private cartridge interface.
+target_include_directories(nesmachine_tests PRIVATE ${PROJECT_SOURCE_DIR}/Sources/NESMachine)
 add_test(NAME nesmachine_testroms_tests COMMAND nesmachine_tests --test-suite=testroms
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(nesmachine_testroms_tests PROPERTIES TIMEOUT 1800

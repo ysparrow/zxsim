@@ -491,6 +491,7 @@ uint8_t nes_debug_ppu_peek(const NESMachine *m, uint16_t addr)
         return m->ppu.palette[i];
     }
     if (!m->has_cart) return 0;
+    if (m->cart.ops->ppu_peek) return m->cart.ops->ppu_peek(&m->cart, addr);
     if (addr < 0x2000) return m->cart.chr[m->cart.chr_map[addr >> 10] + (addr & 0x3FF)];
     return m->cart.vram[m->cart.nt_map[(addr >> 10) & 3] + (addr & 0x3FF)];
 }

@@ -1,5 +1,10 @@
-/* mapper001.c - MMC1 (SxROM). Basic version: PRG up to 512K, 8K PRG RAM pages
- * selected by the CHR registers (SOROM/SXROM), no board-specific extras. */
+/* mapper001.c - MMC1 (SxROM). The board is inferred from the sizes:
+ *   SNROM  8K CHR, 8K RAM, up to 256K PRG: CHR bit 4 also disables the RAM
+ *   SOROM  16K RAM, 8K CHR: CHR bit 3 picks the 8K RAM bank
+ *   SZROM  16K RAM, 16K+ CHR ROM: CHR bit 4 picks it
+ *   SXROM  32K RAM: CHR bits 2-3
+ *   SUROM  512K PRG: CHR bit 4 picks the 256K half
+ *   SEROM  (NES 2.0 submapper 5) 32K PRG without banking */
 #include "nes_internal.h"
 
 static void apply(NESCart *c)
@@ -15,28 +20,34 @@ static void apply(NESCart *c)
         nes_cart_chr8(c, chr0 >> 1);
     }
 
-    /* SUROM: with 512K of PRG, CHR bit 4 selects the 256K half. */
-    const int outer = c->prg_size > 0x40000 ? chr0 & 0x10 : 0;
-    const int count = c->prg_size > 0x40000 ? 16 : (int)(c->prg_size / 0x4000);
+    const int big = c->prg_size > 0x40000;
+    const int outer = big ? chr0 & 0x10 : 0;
+    const int count = big ? 16 : (int)(c->prg_size / 0x4000);
     const int bank = prg & 0x0F;
-    switch ((ctl >> 2) & 3) {
-    case 0: case 1:
-        nes_cart_prg16(c, 0, outer | (bank & ~1));
-        nes_cart_prg16(c, 1, outer | (bank | 1));
-        break;
-    case 2:
-        nes_cart_prg16(c, 0, outer);
-        nes_cart_prg16(c, 1, outer | bank);
-        break;
-    default:
-        nes_cart_prg16(c, 0, outer | bank);
-        nes_cart_prg16(c, 1, outer | (count - 1));
-        break;
+    if (c->info.submapper == 5) {
+        nes_cart_prg32(c, 0);
+    } else {
+        switch ((ctl >> 2) & 3) {
+        case 0: case 1:
+            nes_cart_prg16(c, 0, outer | (bank & ~1));
+            nes_cart_prg16(c, 1, outer | (bank | 1));
+            break;
+        case 2:
+            nes_cart_prg16(c, 0, outer);
+            nes_cart_prg16(c, 1, outer | bank);
+            break;
+        default:
+            nes_cart_prg16(c, 0, outer | bank);
+            nes_cart_prg16(c, 1, outer | (count - 1));
+            break;
+        }
     }
 
-    c->ram_enabled = !(prg & 0x10);
+    const int snrom = c->chr_size == 0x2000 && !big && c->prg_ram_size <= 0x2000;
+    c->ram_enabled = !(prg & 0x10) && !(snrom && (chr0 & 0x10));
     if (c->prg_ram_size > 0x4000) c->ram_map = (uint32_t)((chr0 >> 2) & 3) * 0x2000;
-    else if (c->prg_ram_size > 0x2000) c->ram_map = (uint32_t)((chr0 >> 3) & 1) * 0x2000;
+    else if (c->prg_ram_size > 0x2000)
+        c->ram_map = (uint32_t)((c->chr_size > 0x2000 ? chr0 >> 4 : chr0 >> 3) & 1) * 0x2000;
 }
 
 static void init(NESCart *c)
@@ -84,7 +95,7 @@ static void save(const NESCart *c, ZXW *w)
 
 static int load(NESCart *c, ZXR *r)
 {
-    c->reg.mmc1.shift = (uint8_t)zxr_u8(r);
+    c->reg.mmc1.shift = (uint8_t)(zxr_u8(r) & 0x1F);
     c->reg.mmc1.count = (uint8_t)(zxr_u8(r) % 5);
     c->reg.mmc1.control = (uint8_t)zxr_u8(r);
     c->reg.mmc1.chr0 = (uint8_t)zxr_u8(r);
@@ -98,6 +109,6 @@ static int load(NESCart *c, ZXR *r)
 
 const NESMapperOps nes_mapper001 = {
     .mapper = 1, .init = init, .cpu_read = nes_cart_cpu_read, .cpu_peek = nes_cart_cpu_peek,
-    .cpu_write = write, .ppu_read = nes_cart_ppu_read, .ppu_write = nes_cart_ppu_write, .save = save,
-    .load = load
+    .cpu_write = write, .ppu_read = nes_cart_ppu_read, .ppu_write = nes_cart_ppu_write,
+    .save = save, .load = load
 };

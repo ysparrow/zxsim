@@ -148,7 +148,9 @@ void    nes_cart_ppu_write(NESCart *c, uint16_t addr, uint8_t value, unsigned fl
 void    nes_cart_ram_write(NESCart *c, uint16_t addr, uint8_t value);    /* $6000-$7FFF */
 
 const NESMapperOps *nes_mapper_find(int mapper);            /* NULL if unsupported */
-extern const NESMapperOps nes_mapper000, nes_mapper001, nes_mapper002, nes_mapper003, nes_mapper004;
+extern const NESMapperOps nes_mapper000, nes_mapper001, nes_mapper002, nes_mapper003, nes_mapper004,
+    nes_mapper007, nes_mapper009, nes_mapper010, nes_mapper011, nes_mapper066, nes_mapper069,
+    nes_mapper071, nes_mapper206;
 
 /* --------------------------------------------------------------------- PPU */
 typedef struct NESPpu {

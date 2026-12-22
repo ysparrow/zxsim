@@ -1,6 +1,5 @@
 import AppKit
 import UniformTypeIdentifiers
-import ZXMachine
 
 /// Central coordinator: owns the emulator, audio, renderer, input and windows.
 @MainActor
@@ -43,6 +42,8 @@ final class AppModel: NSObject, NSWindowDelegate {
     let keyboardOverlay = KeyboardOverlay()
     lazy var states = StateManager(model: self)
     var status = EmuStatus()
+    /// The active machine as last reported by the emulator; window geometry follows it.
+    private(set) var machine = MachineKind.spectrum
     private(set) var paused = false
     private(set) var turboToggled = false
     private var turboHeld = false
@@ -74,7 +75,7 @@ final class AppModel: NSObject, NSWindowDelegate {
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "ZXSim"
         window.collectionBehavior = [.fullScreenPrimary]
-        window.contentMinSize = NSSize(width: 352, height: 296)
+        window.contentMinSize = minContentSize
         window.delegate = self
         window.isReleasedWhenClosed = false
 
@@ -102,7 +103,7 @@ final class AppModel: NSObject, NSWindowDelegate {
         input.onTurbo = { [weak self] on in self?.turboHeld = on; self?.updateTurbo() }
         input.onMatrixChange = { [weak self] k in self?.keyboardOverlay.highlight(k) }
         input.joystick = prefs.joystick
-        gamepad.onState = { [weak self] s in self?.input.setGamepad(s) }
+        gamepad.onState = { [weak self] pads in self?.input.setGamepad(PadButtons.kempston(pads)) }
         gamepad.start()
 
         emulator.start()
@@ -134,9 +135,19 @@ final class AppModel: NSObject, NSWindowDelegate {
 
     // MARK: Prefs
 
+    /// Width, visible height and pixel aspect of the active machine's picture.
+    private var geometry: (width: CGFloat, height: CGFloat, pixelAspect: CGFloat) {
+        let f = FrameFormat.nominal(machine)
+        let crop = renderer?.cropLines[machine] ?? 0
+        return (CGFloat(f.width), CGFloat(f.height - 2 * crop), CGFloat(f.pixelAspect))
+    }
+
+    private var minContentSize: NSSize { NSSize(width: geometry.width, height: geometry.height) }
+
     func contentSize(scale: CGFloat) -> NSSize {
-        let par: CGFloat = prefs.aspectCorrection ? 1.0546 : 1.0
-        return NSSize(width: (CGFloat(ZX_SCREEN_W) * scale * par).rounded(), height: CGFloat(ZX_SCREEN_H) * scale)
+        let g = geometry
+        let par: CGFloat = prefs.aspectCorrection ? g.pixelAspect : 1.0
+        return NSSize(width: (g.width * scale * par).rounded(), height: g.height * scale)
     }
 
     func applyWindowScale() {
@@ -380,6 +391,11 @@ final class AppModel: NSObject, NSWindowDelegate {
 
     private func tick() {
         status = emulator.status()
+        if status.machine != machine {
+            machine = status.machine
+            window.contentMinSize = minContentSize
+            applyWindowScale()
+        }
         var parts = [String(format: "%.1f fps", status.fps)]
         if status.turbo { parts.append("TURBO") }
         if status.paused { parts.append("PAUSED") }

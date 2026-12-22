@@ -1,8 +1,9 @@
 import Foundation
 import QuartzCore
-import ZXMachine
 
 struct EmuStatus: Sendable {
+    /// The active machine.
+    var machine = MachineKind.spectrum
     var fps: Double = 0
     var frames: UInt64 = 0
     var paused = false
@@ -29,7 +30,9 @@ struct EmuStatus: Sendable {
 }
 
 enum EmuCommand: Sendable {
-    case reset
+    /// Makes another machine the active one. The inactive machine is not run.
+    case activate(MachineKind)
+    case reset                      // the active machine
     case setPaused(Bool)
     case setTurbo(Bool)
     case key(row: Int, bit: Int, pressed: Bool)
@@ -64,10 +67,45 @@ enum EmuCommand: Sendable {
     case insertTape(Data, name: String, block: Int, completion: @Sendable (String?) -> Void)
 }
 
-/// Owns the ZXMachine and the emulation thread. The machine pointer is touched ONLY
+extension EmuCommand {
+    /// The machine a command belongs to; it is delivered there even when that machine is not active.
+    /// nil: the command is for the active machine or for the Emulator itself.
+    var target: MachineKind? {
+        switch self {
+        case .activate, .reset, .setPaused, .setTurbo: return nil
+        case .key, .releaseAllKeys, .kempston, .loadFile, .insertDisk, .ejectDisk, .exportDisk, .loadTRDOSROM,
+             .ejectTape, .tapePlay, .tapeStop, .tapeRewind, .tapeSeek, .setFastLoad, .setAutoTape, .setAutoLoad,
+             .setTapeSound, .saveState, .loadState, .exportZ80, .setFastSave, .setRecording, .clearRecorded,
+             .markRecordedSaved, .insertRecordedTape, .exportRecorded, .insertTape:
+            return .spectrum
+        }
+    }
+
+    /// Calls the completion of a command whose machine does not exist, so no caller waits forever.
+    func fail(_ message: String) {
+        switch self {
+        case .loadFile(_, _, let done): done(message)
+        case .insertDisk(_, _, _, let done): done(message)
+        case .exportDisk(_, let done): done(nil)
+        case .loadTRDOSROM(_, let done): done(false)
+        case .saveState(_, let done): done(nil)
+        case .loadState(_, let done): done(message, nil)
+        case .exportZ80(let done): done(nil)
+        case .insertRecordedTape(let done): done(message)
+        case .exportRecorded(_, let done): done(nil, message)
+        case .insertTape(_, _, _, let done): done(message)
+        default: break
+        }
+    }
+}
+
+/// Owns the machines and the emulation thread. The cores are created and touched ONLY
 /// from that thread; everything else goes through the lock-protected command queue.
 final class Emulator: @unchecked Sendable {
-    private let rom: Data
+    /// Creates a core on the emulation thread. Arguments: the audio sample rate.
+    typealias CoreFactory = @Sendable (_ sampleRate: Int) -> (any MachineCore)?
+
+    private let factories: [CoreFactory]
     private let ring: AudioRing
     private let mailbox: FrameMailbox
     private let sampleRate: Int
@@ -84,10 +122,14 @@ final class Emulator: @unchecked Sendable {
     /// Target audio buffer fill (seconds): the emulation thread runs a frame whenever
     /// the ring drops below this, which locks frame production to the audio clock.
     static let targetLatency = 0.035
-    static let frameSeconds = Double(ZX_TSTATES_PER_FRAME) / Double(ZX_CPU_CLOCK)   // 1/50.08 s
 
-    init(rom: Data, ring: AudioRing, mailbox: FrameMailbox, sampleRate: Int, audioAvailable: Bool) {
-        self.rom = rom; self.ring = ring; self.mailbox = mailbox
+    /// `rom` is the Spectrum's; without it there is no Spectrum core. `cores` adds other machines.
+    init(rom: Data?, ring: AudioRing, mailbox: FrameMailbox, sampleRate: Int, audioAvailable: Bool,
+         cores: [CoreFactory] = []) {
+        var f: [CoreFactory] = []
+        if let rom { f.append { SpectrumCore(rom: rom, sampleRate: $0) } }
+        factories = f + cores
+        self.ring = ring; self.mailbox = mailbox
         self.sampleRate = sampleRate; self.audioAvailable = audioAvailable
     }
 
@@ -111,11 +153,9 @@ final class Emulator: @unchecked Sendable {
     // MARK: - Thread
 
     private struct RunState {
+        var cores: [MachineKind: any MachineCore] = [:]
         var paused = false
         var turbo = false
-        var tapeGen = 0
-        var tapeBlocks: [String] = []
-        var lastTape: OpaquePointer?
         var offset: Double? = nil        // wall - audioTime PLL
         var audioSamples: UInt64 = 0
         var fpsWindowStart = CACurrentMediaTime()
@@ -123,16 +163,17 @@ final class Emulator: @unchecked Sendable {
         var fps = 0.0
         var lastStatus = 0.0
         var audioPaced = false
-        var lastFrameWall = 0.0
     }
 
     private func run() {
-        let m: OpaquePointer? = rom.withUnsafeBytes { raw in
-            zx_machine_create(raw.bindMemory(to: UInt8.self).baseAddress)
-        }
-        guard let m else { logErr("zx_machine_create failed"); finished.signal(); return }
-        zx_machine_set_audio_rate(m, Int32(sampleRate))
+        let ctx = CoreContext(ring: ring, mailbox: mailbox)
         var st = RunState()
+        for make in factories {
+            guard let core = make(sampleRate) else { continue }
+            st.cores[core.kind]?.close()
+            st.cores[core.kind] = core
+            if ctx.active == nil || ctx.active?.kind == core.kind { ctx.active = core }
+        }
         var scratch = [Float](repeating: 0, count: 16384)
         var wallNext = CACurrentMediaTime()
         let target = Int(Self.targetLatency * Double(sampleRate))
@@ -142,10 +183,10 @@ final class Emulator: @unchecked Sendable {
                 let c = commands; commands.removeAll(keepingCapacity: true); return (c, stopFlag)
             }
             if stop { break }
-            for c in cmds { handle(c, m, &st) }
+            for c in cmds { handle(c, ctx, &st) }
 
-            if st.paused {
-                publishStatus(m, &st, force: false)
+            guard let core = ctx.active, !st.paused else {
+                publishStatus(ctx, &st, force: false)
                 Thread.sleep(forTimeInterval: 0.004)
                 wallNext = CACurrentMediaTime(); st.offset = nil
                 continue
@@ -153,8 +194,8 @@ final class Emulator: @unchecked Sendable {
 
             let now = CACurrentMediaTime()
             if st.turbo {
-                runFrame(m, &st, &scratch, pushAudio: false, wall: now)
-                publishStatus(m, &st, force: false)
+                runFrame(core, &st, &scratch, pushAudio: false, wall: now)
+                publishStatus(ctx, &st, force: false)
                 // ~25x real time ceiling so the UI thread is never starved.
                 Thread.sleep(forTimeInterval: 0.0008)
                 wallNext = CACurrentMediaTime(); st.offset = nil
@@ -166,7 +207,7 @@ final class Emulator: @unchecked Sendable {
                 if !st.audioPaced { st.audioPaced = true; st.offset = nil; ring.clear() }
                 var n = 0
                 while ring.level < target && n < 4 {
-                    runFrame(m, &st, &scratch, pushAudio: true, wall: CACurrentMediaTime())
+                    runFrame(core, &st, &scratch, pushAudio: true, wall: CACurrentMediaTime())
                     n += 1
                 }
                 if n > 1 { st.offset = nil }       // catching up: timestamps unreliable
@@ -175,21 +216,22 @@ final class Emulator: @unchecked Sendable {
             } else {
                 st.audioPaced = false
                 if now >= wallNext {
-                    runFrame(m, &st, &scratch, pushAudio: false, wall: wallNext)
-                    wallNext += Self.frameSeconds
+                    runFrame(core, &st, &scratch, pushAudio: false, wall: wallNext)
+                    wallNext += core.frameSeconds
                     if wallNext < now - 0.1 { wallNext = now }
                 } else {
                     Thread.sleep(forTimeInterval: min(wallNext - now, 0.002))
                 }
             }
-            publishStatus(m, &st, force: false)
+            publishStatus(ctx, &st, force: false)
         }
-        zx_machine_free(m)
+        ctx.active = nil
+        st.cores.values.forEach { $0.close() }
         finished.signal()
     }
 
-    private func runFrame(_ m: OpaquePointer, _ st: inout RunState, _ scratch: inout [Float], pushAudio: Bool, wall: Double) {
-        zx_machine_run_frame(m)
+    private func runFrame(_ core: any MachineCore, _ st: inout RunState, _ scratch: inout [Float], pushAudio: Bool, wall: Double) {
+        core.runFrame()
         // Smoothed presentation timestamp: audio time is exact, wall time is jittery;
         // a slow PLL on (wall - audioTime) gives evenly spaced frame stamps.
         let audioTime = Double(st.audioSamples) / Double(sampleRate)
@@ -199,9 +241,9 @@ final class Emulator: @unchecked Sendable {
             if let o = st.offset { st.offset = o + 0.03 * (measured - o) } else { st.offset = measured }
             ts = st.offset! + audioTime
         }
-        if let fb = zx_machine_framebuffer(m) { mailbox.publish(fb, timestamp: ts) }
+        core.publish(to: mailbox, timestamp: ts)
 
-        let n = scratch.withUnsafeMutableBufferPointer { zx_machine_audio_read(m, $0.baseAddress, $0.count) }
+        let n = scratch.withUnsafeMutableBufferPointer { core.readAudio(into: $0) }
         if pushAudio && n > 0 {
             scratch.withUnsafeBufferPointer { _ = ring.write($0.baseAddress!, count: n) }
             st.audioSamples &+= UInt64(n)
@@ -214,133 +256,39 @@ final class Emulator: @unchecked Sendable {
         }
     }
 
-    private static func cstr(_ a: [CChar]) -> String {
-        String(decoding: a.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-    }
-
-    private func handle(_ c: EmuCommand, _ m: OpaquePointer, _ st: inout RunState) {
+    private func handle(_ c: EmuCommand, _ ctx: CoreContext, _ st: inout RunState) {
         switch c {
-        case .reset: zx_machine_reset(m)
         case .setPaused(let p): st.paused = p; ring.setCountingUnderruns(!p && !st.turbo)
         case .setTurbo(let t): st.turbo = t; ring.setCountingUnderruns(!t && !st.paused)
-        case .key(let r, let b, let p): zx_machine_key(m, Int32(r), Int32(b), p ? 1 : 0)
-        case .releaseAllKeys: zx_machine_release_all_keys(m)
-        case .kempston(let s): zx_machine_kempston(m, s)
-        case .loadFile(let data, let name, let done):
-            var err = [CChar](repeating: 0, count: 256)
-            let ok = data.withUnsafeBytes { raw -> Int32 in
-                zx_machine_load_file(m, raw.bindMemory(to: UInt8.self).baseAddress, data.count, name, &err, err.count)
+        case .activate(let kind):
+            if let core = st.cores[kind], core !== ctx.active {
+                ctx.active = core
+                ctx.discontinuity(core)
             }
-            st.tapeGen += 1
-            done(ok != 0 ? nil : (Self.cstr(err).isEmpty ? "Could not load \(name)" : Self.cstr(err)))
-        case .insertDisk(let drive, let data, let name, let done):
-            guard let b = zx_machine_beta(m) else { done("The disk interface is not available in this machine build."); return }
-            var err = [CChar](repeating: 0, count: 256)
-            let ok = data.withUnsafeBytes { raw -> Int32 in
-                zx_beta_insert(b, Int32(drive), raw.bindMemory(to: UInt8.self).baseAddress, data.count, name, &err, err.count)
+        default:
+            if let kind = c.target {
+                if let core = st.cores[kind] { core.handle(c, ctx) } else { c.fail("That machine is not available.") }
+            } else {
+                ctx.active?.handle(c, ctx)
             }
-            done(ok != 0 ? nil : (Self.cstr(err).isEmpty ? "Could not insert \(name)" : Self.cstr(err)))
-        case .ejectDisk(let d):
-            if let b = zx_machine_beta(m) { zx_beta_eject(b, Int32(d)) }
-        case .exportDisk(let d, let done):
-            guard let b = zx_machine_beta(m) else { done(nil); return }
-            let need = zx_beta_export_trd(b, Int32(d), nil, 0)
-            if need == 0 { done(nil); return }
-            var out = Data(count: need)
-            let got = out.withUnsafeMutableBytes { zx_beta_export_trd(b, Int32(d), $0.bindMemory(to: UInt8.self).baseAddress, need) }
-            done(got > 0 ? out.prefix(got) : nil)
-        case .loadTRDOSROM(let data, let done):
-            let ok = data.withUnsafeBytes { zx_machine_load_trdos_rom(m, $0.bindMemory(to: UInt8.self).baseAddress, data.count) }
-            done(ok != 0)
-        case .ejectTape: zx_machine_eject_tape(m); st.tapeGen += 1
-        case .tapePlay: if let t = zx_machine_tape(m) { zx_tape_play(t) }
-        case .tapeStop: if let t = zx_machine_tape(m) { zx_tape_stop(t) }
-        case .tapeRewind: if let t = zx_machine_tape(m) { zx_tape_rewind(t) }
-        case .tapeSeek(let i): if let t = zx_machine_tape(m) { zx_tape_seek_block(t, Int32(i)) }
-        case .setFastLoad(let on): zx_machine_set_fast_load(m, on ? 1 : 0)
-        case .setAutoTape(let on): zx_machine_set_auto_tape(m, on ? 1 : 0)
-        case .setAutoLoad(let on): zx_machine_set_auto_load(m, on ? 1 : 0)
-        case .setTapeSound(let on): zx_machine_set_tape_sound(m, on ? 1 : 0)
-        case .saveState(let title, let done): done(StateCodec.save(machine: m, title: title, date: Date()))
-        case .loadState(let data, let done):
-            let r = StateCodec.load(machine: m, data: data)
-            if r.error == nil {
-                st.tapeGen += 1
-                ring.clear()                  // the audio queued for the old machine
-                st.offset = nil
-                if let fb = zx_machine_framebuffer(m) { mailbox.publish(fb, timestamp: CACurrentMediaTime()) }   // shows even while paused
-            }
-            done(r.error, r.warning)
-        case .exportZ80(let done): done(StateCodec.z80(machine: m))
-        case .setFastSave(let on): zx_machine_set_fast_save(m, on ? 1 : 0)
-        case .setRecording(let on): zx_machine_tape_record(m, on ? 1 : 0)
-        case .clearRecorded: zx_machine_clear_recorded(m)
-        case .markRecordedSaved: zx_machine_recorded_mark_saved(m)
-        case .insertRecordedTape(let done):
-            var err = [CChar](repeating: 0, count: 256)
-            let ok = zx_machine_insert_recorded_tape(m, &err, err.count)
-            st.tapeGen += 1
-            done(ok != 0 ? nil : Self.cstr(err))
-        case .exportRecorded(let tzx, let done):
-            var err = [CChar](repeating: 0, count: 256)
-            let fmt = tzx ? ZX_TAPE_TZX : ZX_TAPE_TAP
-            let need = zx_machine_export_recorded(m, fmt, nil, 0, &err, err.count)
-            if need == 0 { done(nil, Self.cstr(err)); break }
-            var out = Data(count: need)
-            let got = out.withUnsafeMutableBytes { zx_machine_export_recorded(m, fmt, $0.bindMemory(to: UInt8.self).baseAddress, need, &err, err.count) }
-            done(got == need ? out : nil, got == need ? nil : Self.cstr(err))
-        case .insertTape(let data, let name, let block, let done):
-            var err = [CChar](repeating: 0, count: 256)
-            let ok = data.withUnsafeBytes { raw -> Int32 in
-                zx_machine_insert_tape(m, raw.bindMemory(to: UInt8.self).baseAddress, data.count, ZX_TAPE_AUTO, &err, err.count)
-            }
-            if ok != 0, let t = zx_machine_tape(m) { zx_tape_seek_block(t, Int32(block)) }
-            st.tapeGen += 1
-            done(ok != 0 ? nil : (Self.cstr(err).isEmpty ? "Could not insert \(name)" : Self.cstr(err)))
         }
-        publishStatus(m, &st, force: true)
+        if ctx.clockReset { ctx.clockReset = false; st.offset = nil }
+        publishStatus(ctx, &st, force: true)
     }
 
-    private func publishStatus(_ m: OpaquePointer, _ st: inout RunState, force: Bool) {
+    private func publishStatus(_ ctx: CoreContext, _ st: inout RunState, force: Bool) {
         let now = CACurrentMediaTime()
         if !force && now - st.lastStatus < 0.1 { return }
         st.lastStatus = now
         var s = EmuStatus()
         s.fps = st.fps; s.paused = st.paused; s.turbo = st.turbo; s.audioPaced = st.audioPaced
-        s.frames = zx_machine_frame_count(m)
-        if let t = zx_machine_tape(m) {
-            s.tapePresent = true
-            s.tapePlaying = zx_tape_is_playing(t) != 0
-            s.tapeAtEnd = zx_tape_at_end(t) != 0
-            s.tapeBlock = Int(zx_tape_current_block(t))
-            s.tapeBlockCount = Int(zx_tape_block_count(t))
-            if st.lastTape != t || st.tapeBlocks.count != s.tapeBlockCount || force {
-                if st.lastTape != t || st.tapeBlocks.count != s.tapeBlockCount { st.tapeGen += 1 }
-                st.lastTape = t
-                st.tapeBlocks = (0..<s.tapeBlockCount).map { i in
-                    zx_tape_block_desc(t, Int32(i)).map { String(cString: $0) } ?? "Block \(i)"
-                }
-            }
-        } else {
-            st.lastTape = nil
-            if !st.tapeBlocks.isEmpty { st.tapeBlocks = []; st.tapeGen += 1 }
-        }
-        s.tapeGeneration = st.tapeGen
-        s.tapeBlocks = st.tapeBlocks
-        if let b = zx_machine_beta(m) {
-            s.betaAvailable = true
-            for d in 0..<4 {
-                s.hasDisk[d] = zx_beta_has_disk(b, Int32(d)) != 0
-                s.dirty[d] = zx_beta_is_dirty(b, Int32(d)) != 0
-            }
-            var drv: Int32 = 0
-            if zx_beta_activity(b, &drv) != 0 { s.diskActivity = Int(drv) }
+        for core in st.cores.values where core !== ctx.active { core.fillUnsavedStatus(&s) }
+        if let core = ctx.active {
+            s.machine = core.kind
+            core.fillStatus(&s, force: force)
         }
         s.audioLevel = ring.level
         s.underruns = ring.underrunCount
-        s.recordedBlocks = Int(zx_machine_recorded_block_count(m))
-        s.recordedUnsaved = Int(zx_machine_recorded_unsaved(m))
-        s.recording = Int(zx_machine_tape_recording(m))
         statusLock.withLock { statusValue = s }
     }
 }

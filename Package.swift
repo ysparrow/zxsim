@@ -34,10 +34,16 @@ let package = Package(
         // Headless runner: screenshots, key typing, screen text, WAV (for verification).
         .executableTarget(name: "zxrun", dependencies: ["ZXMachine"], path: "Sources/zxrun"),
 
+        // Headless NES runner (C++), the same source CMake builds.
+        .executableTarget(name: "nesrun", dependencies: ["NESMachine"], path: "tools/nesrun",
+                          exclude: ["CMakeLists.txt"],
+                          cxxSettings: [.headerSearchPath("../../third_party/stb")]),
+
         .testTarget(name: "ZXSimTests", dependencies: ["ZXSim"], path: "Tests/ZXSimTests"),
         .testTarget(name: "Z80Tests", dependencies: ["Z80"], path: "Tests/Z80Tests", exclude: ["Resources"]),
         .testTarget(name: "ZXTapeTests", dependencies: ["ZXTape"], path: "Tests/ZXTapeTests"),
         .testTarget(name: "ZXBetaTests", dependencies: ["ZXBeta"], path: "Tests/ZXBetaTests"),
         .testTarget(name: "ZXMachineTests", dependencies: ["ZXMachine"], path: "Tests/ZXMachineTests"),
-    ]
+    ],
+    cxxLanguageStandard: .cxx17
 )

@@ -1,0 +1,235 @@
+/*
+ * nes_internal.h - private structures of the NES machine.
+ *
+ * Everything that changes while the machine runs is plain data in fixed-width
+ * fields, so that save states can serialise it exactly. The only pointers are
+ * the cartridge memories, the mapper ops table and the CPU bus.
+ *
+ *   machine.c    CPU bus, clocks, controllers, public API
+ *   ppu.c        2C02 / 2C07 / Dendy PPU
+ *   apu.c        APU (stub: silence)
+ *   dma.c        OAM DMA (and later DMC DMA)
+ *   cart.c       image parsing, default mapper behaviour, bank helpers
+ *   mappers.c    mapper number -> ops table
+ *   mapperNNN.c  one file per mapper family
+ *   colour.c     composite signal and palette
+ *   state.c      save states (not implemented yet)
+ */
+#ifndef NES_INTERNAL_H
+#define NES_INTERNAL_H
+
+#include "nesmachine.h"
+#include "nesdebug.h"
+#include "m6502.h"
+#include "zxser.h"
+
+/* ------------------------------------------------------------------ region */
+typedef struct NESTiming {
+    uint8_t  cpu_clocks;        /* master clocks per CPU cycle */
+    uint8_t  ppu_clocks;        /* master clocks per PPU dot */
+    uint16_t lines;             /* scanlines per frame */
+    uint16_t vbl_line;          /* the vblank flag rises at dot 1 of this line */
+    uint32_t cpu_hz_num;        /* CPU frequency = num / den Hz, exactly */
+    uint32_t cpu_hz_den;
+} NESTiming;
+const NESTiming *nes_timing(NESRegion r);
+
+/* --------------------------------------------------------------- cartridge */
+typedef struct NESCart NESCart;
+
+/* Flags of a PPU access, for ppu_read/ppu_write. */
+enum {
+    NES_PPU_BG     = 1,         /* background fetch */
+    NES_PPU_SPRITE = 2,         /* sprite-phase fetch (dots 257-320) */
+    NES_PPU_CPU    = 4,         /* $2007 */
+    NES_PPU_TALL   = 8          /* sprites are 8x16 */
+};
+
+typedef enum { NES_MIRROR_H, NES_MIRROR_V, NES_MIRROR_A, NES_MIRROR_B, NES_MIRROR_FOUR } NESMirroring;
+
+typedef struct NESMapperOps {
+    uint16_t mapper;
+    /* Power on: registers and bank maps. Called after the cart helpers have
+     * set up the defaults (first 32K of PRG, 8K of CHR, header mirroring). */
+    void    (*init)(NESCart *c);
+    void    (*reset)(NESCart *c);                                   /* may be NULL */
+    /* $4020-$FFFF. open_bus is what an unmapped address reads as. */
+    uint8_t (*cpu_read)(NESCart *c, uint16_t addr, uint8_t open_bus);
+    uint8_t (*cpu_peek)(const NESCart *c, uint16_t addr);           /* no side effects */
+    /* cycle = CPU cycle number of this write. */
+    void    (*cpu_write)(NESCart *c, uint16_t addr, uint8_t value, uint64_t cycle);
+    /* Writes below $4020, which a mapper can watch (MMC5). May be NULL. */
+    void    (*cpu_snoop)(NESCart *c, uint16_t addr, uint8_t value);
+    /* The PPU address bus changed; dot counts PPU dots since power-on. May be NULL. */
+    void    (*ppu_addr)(NESCart *c, uint16_t addr, uint64_t dot);
+    /* $0000-$3EFF, nametables included. */
+    uint8_t (*ppu_read)(NESCart *c, uint16_t addr, unsigned flags);
+    void    (*ppu_write)(NESCart *c, uint16_t addr, uint8_t value, unsigned flags);
+    void    (*cpu_clock)(NESCart *c);                               /* once per CPU cycle; may be NULL */
+    /* Mapper registers only; the generic cart fields are saved by state.c. May be NULL. */
+    void    (*save)(const NESCart *c, ZXW *w);
+    int     (*load)(NESCart *c, ZXR *r);
+} NESMapperOps;
+
+struct NESCart {
+    const NESMapperOps *ops;
+    NESCartInfo info;
+
+    /* Memories (owned). Sizes are padded to whole banks: PRG and CHR to 8K. */
+    uint8_t *prg, *chr_rom, *chr_ram, *prg_ram;
+    uint8_t *chr;               /* chr_rom if present, else chr_ram */
+    uint32_t prg_size, chr_size, chr_ram_size, prg_ram_size;
+    uint32_t battery_offset, battery_size;       /* within prg_ram */
+    uint8_t  chr_writable;
+    uint8_t  has_trainer, trainer[512];          /* copied to $7000 at power on */
+    uint8_t  header_mirroring;  /* NESMirroring from the header */
+
+    /* State. */
+    uint32_t prg_map[4];        /* offsets of the 8K pages at $8000/$A000/$C000/$E000 */
+    uint32_t chr_map[8];        /* offsets of the 1K pages at PPU $0000-$1FFF */
+    uint32_t ram_map;           /* offset of the 8K page at $6000 */
+    uint16_t nt_map[4];         /* offsets into vram of the four nametables */
+    uint8_t  ram_enabled, ram_writable;
+    uint8_t  irq;               /* 1 = the mapper asserts the CPU IRQ line */
+    uint8_t  battery_dirty;
+    uint8_t  vram[0x1000];      /* console nametable RAM, plus 2K for four-screen */
+    union {
+        struct { uint8_t shift, count, control, chr0, chr1, prg; uint64_t last_write; } mmc1;
+        struct { uint8_t latch; } simple;
+    } reg;
+};
+
+/* Parses `data` (.nes or .zip) into *c. Returns 1 or 0 with err set; c must be
+ * zeroed and is left freed on failure. info_only skips the mapper check. */
+int  nes_cart_load(NESCart *c, const uint8_t *data, size_t len, const char *filename,
+                   int info_only, char *err, size_t errlen);
+void nes_cart_free(NESCart *c);
+/* Power on: RAM cleared (battery RAM kept), default maps, then ops->init. */
+void nes_cart_power(NESCart *c);
+
+/* Bank helpers. A negative bank counts from the end; all are reduced modulo the size. */
+void nes_cart_prg8(NESCart *c, int slot, int bank);         /* slot 0..3 */
+void nes_cart_prg16(NESCart *c, int slot, int bank);        /* slot 0..1 */
+void nes_cart_prg32(NESCart *c, int bank);
+void nes_cart_chr1(NESCart *c, int slot, int bank);         /* slot 0..7 */
+void nes_cart_chr4(NESCart *c, int slot, int bank);         /* slot 0..1 */
+void nes_cart_chr8(NESCart *c, int bank);
+void nes_cart_mirror(NESCart *c, NESMirroring m);
+
+/* Default behaviour, usable directly in an ops table. */
+uint8_t nes_cart_cpu_read(NESCart *c, uint16_t addr, uint8_t open_bus);
+uint8_t nes_cart_cpu_peek(const NESCart *c, uint16_t addr);
+void    nes_cart_cpu_write(NESCart *c, uint16_t addr, uint8_t value, uint64_t cycle);
+uint8_t nes_cart_ppu_read(NESCart *c, uint16_t addr, unsigned flags);
+void    nes_cart_ppu_write(NESCart *c, uint16_t addr, uint8_t value, unsigned flags);
+void    nes_cart_ram_write(NESCart *c, uint16_t addr, uint8_t value);    /* $6000-$7FFF */
+
+const NESMapperOps *nes_mapper_find(int mapper);            /* NULL if unsupported */
+extern const NESMapperOps nes_mapper000, nes_mapper001, nes_mapper002, nes_mapper003;
+
+/* --------------------------------------------------------------------- PPU */
+typedef struct NESPpu {
+    uint64_t dots;              /* dots executed since power-on */
+    int16_t  scanline, dot;     /* the last dot executed */
+    uint8_t  ctrl, mask, status, oam_addr;
+    uint8_t  x, w;              /* fine X, write toggle */
+    uint16_t v, t;
+    uint16_t v_next;            /* $2006 value on its way into v */
+    uint8_t  v_delay;           /* dots until it arrives, 0 = none */
+    uint8_t  rendering;         /* show-bg or show-sprites, one dot late */
+    uint8_t  warm;              /* 0 from reset to the first pre-render line: $2000/1/5/6 ignored */
+    uint8_t  odd;               /* odd frame */
+    uint8_t  suppress_vbl;
+    uint8_t  read_buffer;
+    uint8_t  latch;             /* I/O data latch (PPU open bus) */
+    uint32_t latch_stamp[8];    /* frame in which each latch bit was last driven */
+    uint32_t frames;
+    uint16_t bus;               /* address bus */
+
+    /* background pipeline */
+    uint8_t  nt_byte, at_bits, lo_byte, hi_byte;
+    uint16_t bg_lo, bg_hi, at_lo, at_hi;
+
+    /* sprites */
+    uint8_t  oam_latch;
+    uint8_t  sec_index, copy, eval_done, zero_next, zero_line;
+    uint8_t  spr_count;                      /* sprites on the line being drawn */
+    uint8_t  spr_lo[8], spr_hi[8], spr_attr[8], spr_x[8];
+    uint8_t  oam[256], sec[32], palette[32];
+
+    /* Derived from spr_* (nes_ppu_build_sprites); not part of a state. Per x:
+     * 0 = clear, else palette index 16-31, +32 behind the background,
+     * +64 sprite 0. */
+    uint8_t  spr_line[NES_SCREEN_W];
+
+    uint8_t  frame_done;        /* set when line 239 is complete */
+    uint8_t  frame_phase;       /* subcarrier phase of dot (0,0) of this frame */
+    uint8_t  done_phase;        /* ... of the last completed frame */
+} NESPpu;
+
+void    nes_ppu_power(NESMachine *m);
+void    nes_ppu_reset(NESMachine *m);
+/* Rebuilds spr_line; call after loading spr_* from a state. */
+void    nes_ppu_build_sprites(NESPpu *p);
+void    nes_ppu_tick(NESMachine *m);                                   /* one dot */
+uint8_t nes_ppu_read(NESMachine *m, uint16_t addr);                    /* $2000-$2007 */
+void    nes_ppu_write(NESMachine *m, uint16_t addr, uint8_t value);
+static inline int nes_ppu_nmi(const NESPpu *p) { return (p->status & p->ctrl & 0x80) != 0; }
+
+/* --------------------------------------------------------------------- APU */
+#define NES_APU_MAX_PENDING 16384
+typedef struct NESApu {
+    NESRegion region;
+    int       rate;                          /* output sample rate */
+    uint32_t  cpu_hz_num, cpu_hz_den;
+    uint64_t  sample_acc;                    /* resampling phase */
+    uint32_t  pending;                       /* samples not yet read */
+    uint8_t   frame_irq, dmc_irq;
+    uint8_t   dmc_request;                   /* a DMC DMA is wanted */
+    uint16_t  dmc_address;
+} NESApu;
+
+void    nes_apu_init(NESApu *a, NESRegion r, int rate);                /* power on */
+void    nes_apu_reset(NESApu *a);
+void    nes_apu_set_region(NESApu *a, NESRegion r);
+void    nes_apu_set_rate(NESApu *a, int rate);
+void    nes_apu_clock(NESApu *a);                                      /* one CPU cycle */
+uint8_t nes_apu_read_status(NESApu *a, uint8_t open_bus);              /* $4015 */
+uint8_t nes_apu_peek_status(const NESApu *a);
+void    nes_apu_write(NESApu *a, uint16_t addr, uint8_t value);        /* $4000-$4013, $4015, $4017 */
+static inline int nes_apu_irq(const NESApu *a) { return a->frame_irq || a->dmc_irq; }
+/* DMC sample fetch: dma.c asks while dmc_request is set and delivers the byte. */
+void    nes_apu_dmc_provide(NESApu *a, uint8_t value);
+size_t  nes_apu_read(NESApu *a, float *out, size_t max);
+
+/* ----------------------------------------------------------------- machine */
+typedef struct NESDma { uint8_t oam_pending, page; } NESDma;
+
+struct NESMachine {
+    M6502  cpu;
+    NESPpu ppu;
+    NESApu apu;
+    NESDma dma;
+    NESCart cart;
+    uint8_t has_cart;
+
+    NESRegion region, region_choice;         /* in use; as asked for */
+    const NESTiming *timing;
+
+    uint64_t cycles;            /* CPU cycles since power-on, DMA included */
+    uint64_t master, ppu_master;
+    uint64_t frames;
+    uint8_t  ram[0x800];
+    uint8_t  open_bus;
+    uint8_t  strobe, pad[2], pad_shift[2];
+
+    uint16_t fb[NES_SCREEN_W * NES_SCREEN_H];
+};
+
+/* One read or write cycle on the CPU bus: clocks, then the access. */
+uint8_t nes_bus_read(NESMachine *m, uint16_t addr);
+void    nes_bus_write(NESMachine *m, uint16_t addr, uint8_t value);
+/* Runs pending DMA before the CPU's read of `addr` (the CPU is halted). */
+void    nes_dma_run(NESMachine *m, uint16_t addr);
+
+#endif

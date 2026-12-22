@@ -17,7 +17,7 @@ nesrun [options] FILE(.nes|.zip)
 | `--region auto\|ntsc\|pal\|dendy` | default `auto` |
 | `--frames N` | frames to run (default 60; 3600 with `--test`) |
 | `--shot F:FILE.png`, `--shot-every N:PREFIX` | screenshots; frames count from 1 |
-| `--wav FILE` | audio as 16-bit mono 48 kHz (silence until the APU exists) |
+| `--wav FILE` | audio as 16-bit mono 48 kHz  |
 | `--pad F:BUTTONS[:HOLD]`, `--pad2 …` | hold buttons from frame F for HOLD frames (default 5), e.g. `120:START`, `60:RIGHT+A:30` |
 | `--info` | cartridge details |
 | `--reset-at F` | press reset before frame F |

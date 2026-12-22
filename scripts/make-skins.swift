@@ -80,6 +80,16 @@ struct Shape {
             return len(V2(max(ax, 0), max(ay, 0))) + min(max(ax, ay), 0) - k
         }
     }
+    /// A disc of radius `r` drawn out to a rounded tip (radius `tip`) at `reach` from its centre;
+    /// `angle` is that of the side opposite the tip, clockwise from the top.
+    static func teardrop(_ x: Float, _ y: Float, _ r: Float, tip: Float, reach: Float, angle: Float) -> Shape {
+        let d = V2(-sinf(angle), cosf(angle)), h = reach - tip, b = (r - tip) / h, a = (1 - b * b).squareRoot()
+        return Shape(bounds: Rect(x - reach, y - reach, 2 * reach, 2 * reach)) { p in
+            let v = p - V2(x, y), q = V2(abs(v.x * d.y - v.y * d.x), v.x * d.x + v.y * d.y)
+            let k = -b * q.x + a * q.y
+            return k < 0 ? len(q) - r : k > a * h ? len(q - V2(0, h)) - tip : a * q.x + b * q.y - r
+        }
+    }
     /// A sharp-cornered hood whose side walls are `1 / k` times as wide as those above and below.
     static func hood(_ r: Rect, _ k: Float) -> Shape {
         let c = r.centre
@@ -631,32 +641,66 @@ func elektron() -> Skin {
     let white: UInt32 = 0xE9E6E0
     var labels: [Label] = [Label(text: "I", x: 1955, y: 200, size: 17, colour: white, tracking: 0)]
     l += [Layer(shape: .arc(1955, 200, 12, width: 3, reach: .pi), material: .plastic(white))]
+    // Ruby push buttons with a flat face and a narrow polished edge; the chosen programme glows.
     for i in 0..<8 {
-        let x = 1619 + Float(i) * 49.5
-        l += [Layer(shape: .circle(x, 299, 20), material: void),
-              Layer(shape: .circle(x, 299, 16), material: i == 0 ? .lamp(0xFF4A22, 0.9) : .lamp(0xA8321C, 0.12), bevel: 9, slope: 0.7)]
+        let x = 1619 + Float(i) * 49.5, y: Float = 299
+        let core = rgb(i == 0 ? 0xFF3E2C : 0x8A0F1E), edge = rgb(i == 0 ? 0xD42A1E : 0x64091A)
+        // Flat, so only the faint light from inside varies over the face.
+        let ruby = Material(colour: { p in mix(core, edge, smooth(3, 14, len(p - V2(x, y)))) }, spec: 0.10, gloss: 50, glow: i == 0 ? 0.7 : 0.10)
+        let side = Material.plastic(i == 0 ? 0xB0241A : 0x4A0712, spec: 0.35, gloss: 60, grain: 0)
+        l += [Layer(shape: .circle(x, y, 18), material: void),
+              Layer(shape: .circle(x, y, 16.5), material: side, bevel: 3.2, slope: 1.3, power: 0.3),
+              Layer(shape: .circle(x, y, 13.3), material: ruby)]
         labels.append(Label(text: String(i + 1), x: x, y: 264, size: 19, colour: white, tracking: 0))
     }
-    for (i, t) in ["◑", "◐", "☼", "♪"].enumerated() {
-        let x = 1640 + Float(i) * 101
-        l += [Layer(shape: .arc(x, 396, 40, width: 4, reach: 2.45), material: .plastic(white)),
-              Layer(shape: .circle(x, 396, 33), material: .plastic(0x141314, spec: 0.16, gloss: 30), bevel: 7, slope: 0.9, shadow: 0.5, shadowSize: 8),
-              Layer(shape: .pointer(x, 396, from: -24, to: 24, width: 17, angle: 0), material: .plastic(0x232122, spec: 0.2, gloss: 34), bevel: 8, slope: 1, shadow: 0.5, shadowSize: 6),
-              Layer(shape: .pointer(x, 396, from: 14, to: 26, width: 4, angle: 0), material: .plastic(white))]
-        labels.append(Label(text: t, x: x, y: 339, size: 20, colour: white, tracking: 0))
+    // The volume is almost at its minimum.
+    // Knobs: a disc with a beak, a grip from the beak across the disc, and a white line at its end.
+    let ebony = Material.plastic(0x161415, spec: 0.20, gloss: 38, grain: 0.03)
+    for (i, angle) in [Float(1.08), 1.24, 0.46, -2.2].enumerated() {
+        let x = 1640 + Float(i) * 101, y: Float = 396
+        l += [Layer(shape: .arc(x, y, 41, width: 2.6, reach: 2.42), material: .plastic(white))]
+        for side in [Float(-1), 1] {            // the ends of the scale turn outwards
+            let e = V2(x + side * sinf(2.42) * 41, y - cosf(2.42) * 41)
+            l += [Layer(shape: .pointer(e.x, e.y, from: 0, to: 6, width: 2.6, angle: side * 2.0), material: .plastic(white))]
+        }
+        l += [Layer(shape: .teardrop(x, y, 31, tip: 5, reach: 39, angle: angle), material: ebony, bevel: 7, slope: 1, shadow: 0.6, shadowSize: 10),
+              Layer(shape: .circle(x, y, 25), material: ebony, bevel: 6, slope: -0.45),
+              Layer(shape: .pointer(x, y, from: -26, to: 18, width: 21, angle: angle), material: .plastic(0x1F1B1C, spec: 0.22, gloss: 34), bevel: 10.5, slope: 0.75, power: 1, shadow: 0.35, shadowSize: 6),
+              Layer(shape: .pointer(x, y, from: 9, to: 28, width: 3.6, angle: angle), material: .lamp(0xF4F2EE, 0.1))]
     }
+    // Their symbols: colour, contrast, brightness, volume; and the mains switch on the first.
+    l += [Layer(shape: .circle(1640, 339, 9), material: .plastic(white))]
+    for k in 0..<3 { let a = Float(k) * 2 * .pi / 3; l += [Layer(shape: .circle(1640 + sinf(a) * 4.3, 339 - cosf(a) * 4.3, 2.7), material: dark)] }
+    labels += [Label(text: "◑", x: 1741, y: 339, size: 20, colour: white, tracking: 0), Label(text: "♪", x: 1943, y: 338, size: 22, colour: white, tracking: 0)]
+    l += [Layer(shape: .arc(1842, 339, 5, width: 2, reach: .pi), material: .plastic(white))]
+    for k in 0..<8 { l += [Layer(shape: .pointer(1842, 339, from: 8, to: 11, width: 1.8, angle: Float(k) * .pi / 4), material: .plastic(white))] }
+    l += [Layer(shape: .pointer(1617, 445, from: -4.5, to: 4.5, width: 2, angle: 0), material: .plastic(white)),
+          Layer(shape: .arc(1638, 446, 4.5, width: 2, reach: .pi), material: .plastic(white)),
+          Layer(shape: .pointer(1638, 440, from: -11, to: 8, width: 2, angle: 1.85), material: .plastic(white))]
     for (i, c) in [UInt32(0xE0402C), 0x9CC04A, 0x6CB8E0].enumerated() {
         l += [Layer(shape: .box(Rect(1602 + Float(i) * 31, 525, 25, 9), 3), material: .plastic(c, spec: 0.15))]
     }
-    labels += [Label(text: "электрон", x: 1868, y: 502, size: 37, colour: 0xF2EFEA, tracking: 1), Label(text: "Ц 380 Д", x: 1909, y: 537, size: 19, colour: 0xF2EFEA, tracking: 1.5)]
+    labels += [Label(text: "электрон", x: 1868, y: 502, size: 37, colour: 0xF2EFEA, tracking: 1), Label(text: "Ц-380 Д", x: 1909, y: 537, size: 19, colour: 0xF2EFEA, tracking: 1.5)]
     // Louvres over the loudspeaker.
     let pitch: Float = 608 / 32
     for i in 0..<32 { l += [Layer(shape: .box(Rect(x0, 570 + Float(i) * pitch, cw, pitch - 5), 2), material: dark, bevel: 5, slope: 0.9)] }
-    // Headphone and tape sockets.
-    for x in [Float(1848), 1940] {
-        l += [Layer(shape: .circle(x, 1234, 29), material: .plastic(0x19181A, spec: 0.18, gloss: 34), bevel: 6, slope: 0.8, shadow: 0.4, shadowSize: 6),
-              Layer(shape: .circle(x, 1234, 20), material: void)]
-        for k in 0..<5 { let a = Float(k) * .pi / 4; l += [Layer(shape: .circle(x + cosf(a) * 11, 1232 + sinf(a) * 11, 2.6), material: .chrome())] }
+    // Two 5-pin DIN sockets at the bottom of a bore: metal shell with its key at the bottom,
+    // contacts on a half circle. The rim of the bore shades everything in it.
+    for x in [Float(1842), 1938] {
+        let y: Float = 1232, tin = Material.chrome(0x8E8B86)
+        l += [Layer(shape: .circle(x, y, 32), material: front, bevel: 3, slope: -1.2),
+              Layer(shape: .circle(x, y, 30), material: .plastic(0x4A3E36, spec: 0.06), bevel: 5, slope: -1.6, power: 0.3, inner: 0.9, innerSize: 16),
+              Layer(shape: .circle(x, y + 1, 25), material: void),
+              Layer(shape: .circle(x, y + 1, 24), material: tin, bevel: 3, slope: 0.7, inner: 0.85, innerSize: 20),
+              Layer(shape: .circle(x, y + 1, 21), material: void),
+              Layer(shape: .circle(x, y + 1, 20.3), material: .plastic(0x1A181A, spec: 0.10, gloss: 30), inner: 0.9, innerSize: 18),
+              Layer(shape: .box(Rect(x - 4, y + 14.5, 8, 9), 1.5), material: void),
+              Layer(shape: .box(Rect(x - 2.6, y + 16.5, 5.2, 7.5), 1), material: tin, bevel: 1.5, slope: 0.7)]
+        for k in 0..<5 {
+            let a = Float(k) * .pi / 4, c = V2(x - cosf(a) * 12.4, y + 2 - sinf(a) * 12.4)
+            l += [Layer(shape: .circle(c.x, c.y, 3.6), material: void),
+                  Layer(shape: .arc(c.x, c.y, 2.3, width: 1.2, reach: 2.5), material: .chrome(0x9C978C))]
+        }
     }
     return Skin(id: "elektron-c380d", title: "Електрон Ц-380Д (1980s)", width: 2048, height: H, opening: o, radius: 66, bulge: 0.05, layers: l, labels: labels)
 }

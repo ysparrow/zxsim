@@ -235,6 +235,12 @@ static void render_line(NESMachine *m, int pre)
     if (!pre && dot >= 1 && dot <= 256) output_pixel(m);
     if (!p->rendering) return;
 
+    /* The idle dot leaves the next background pattern address on the bus, which
+     * matters to mappers that watch A12 (MMC3). A frame that skipped a dot has
+     * the last nametable fetch in its place. */
+    if (dot == 0 && !pre && !(p->scanline == 0 && !p->odd && m->region == NES_REGION_NTSC))
+        set_bus(m, (uint16_t)(((p->ctrl & 0x10) << 8) | (p->nt_byte << 4) | ((p->v >> 12) & 7)));
+
     if ((dot >= 1 && dot <= 256) || (dot >= 321 && dot <= 336)) {
         bg_fetch(m);
         p->bg_lo <<= 1; p->bg_hi <<= 1; p->at_lo <<= 1; p->at_hi <<= 1;
@@ -289,7 +295,10 @@ void nes_ppu_tick(NESMachine *m)
         render_line(m, 0);
     } else if (p->scanline == pre) {
         render_line(m, 1);
-        if (p->dot == 339 && p->odd && p->rendering && m->region == NES_REGION_NTSC) p->dot = 340;
+        if (p->dot == 339 && p->odd && p->rendering && m->region == NES_REGION_NTSC) {
+            p->dot = 340;
+            p->nt_byte = vread(m, NES_PPU_BG);      /* MMC5 counts this fetch */
+        }
     } else {
         if (p->scanline == 240 && p->dot == 0) {
             p->frame_done = 1;

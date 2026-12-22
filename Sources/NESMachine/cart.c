@@ -110,6 +110,7 @@ static int parse(NESCart *c, const uint8_t *d, size_t len, const char *name, int
         chr_ram = 0;
     }
     if (!chr && !chr_ram) chr_ram = 8192;
+    if (mapper == 4 && submapper == 1 && !prg_ram) prg_ram = 1024;     /* inside the MMC6 */
 
     if (!prg) { set_err(err, el, "The image has no PRG ROM"); return 0; }
     if (prg > MAX_ROM || chr > MAX_ROM) { set_err(err, el, "ROM size in the header is too large"); return 0; }

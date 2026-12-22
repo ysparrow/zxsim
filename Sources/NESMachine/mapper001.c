@@ -97,6 +97,7 @@ static int load(NESCart *c, ZXR *r)
 }
 
 const NESMapperOps nes_mapper001 = {
-    1, init, NULL, nes_cart_cpu_read, nes_cart_cpu_peek, write, NULL, NULL,
-    nes_cart_ppu_read, nes_cart_ppu_write, NULL, save, load
+    .mapper = 1, .init = init, .cpu_read = nes_cart_cpu_read, .cpu_peek = nes_cart_cpu_peek,
+    .cpu_write = write, .ppu_read = nes_cart_ppu_read, .ppu_write = nes_cart_ppu_write, .save = save,
+    .load = load
 };

@@ -17,7 +17,8 @@ using nlohmann::json;
 
 DisplayLook::DisplayLook() { crt.preset = Preset::Custom; }
 
-DisplayLook::DisplayLook(const CRTSettings& c, bool g, bool a, bool b) : crt(c), glare(g), aspectCorrection(a), frameBlending(b) {
+DisplayLook::DisplayLook(const CRTSettings& c, bool g, bool a, bool b, const std::string& s)
+    : crt(c), glare(g), aspectCorrection(a), frameBlending(b), skin(s) {
     normalize();
 }
 
@@ -28,12 +29,14 @@ void DisplayLook::normalize() {
 
 bool DisplayLook::matches(const DisplayLook& o) const {
     return crt.sameLook(o.crt) && glare == o.glare && aspectCorrection == o.aspectCorrection &&
-           frameBlending == o.frameBlending;
+           frameBlending == o.frameBlending && skin == o.skin;
 }
 
 static json lookToJson(const DisplayLook& l) {
-    return {{"crt", crtToJson(l.crt)}, {"glare", l.glare}, {"aspectCorrection", l.aspectCorrection},
-            {"frameBlending", l.frameBlending}};
+    json j = {{"crt", crtToJson(l.crt)}, {"glare", l.glare}, {"aspectCorrection", l.aspectCorrection},
+              {"frameBlending", l.frameBlending}};
+    if (!l.skin.empty()) j["skin"] = l.skin;
+    return j;
 }
 
 static DisplayLook lookFromJson(const json& j) {
@@ -47,6 +50,8 @@ static DisplayLook lookFromJson(const json& j) {
             if (i != j.end() && i->is_boolean()) dst = i->get<bool>();
         };
         b("glare", l.glare); b("aspectCorrection", l.aspectCorrection); b("frameBlending", l.frameBlending);
+        it = j.find("skin");
+        if (it != j.end() && it->is_string()) l.skin = it->get<std::string>();
     }
     l.normalize();
     return l;
@@ -137,7 +142,7 @@ bool DisplayProfileLibrary::sameName(const std::string& a, const std::string& b)
 
 bool DisplayProfileLibrary::isReserved(const std::string& name) {
     for (Preset p : {Preset::Raw, Preset::Sharp, Preset::Pal, Preset::Worn, Preset::Custom})
-        if (sameName(presetTitle(p), name)) return true;
+        if (sameName(presetTitle(p), name) || sameName(presetTitle(p, MachineKind::Nes, false), name)) return true;
     return false;
 }
 
@@ -229,15 +234,17 @@ void DisplayProfileLibrary::remove(const std::string& id) {
 
 // ---- Persistence ------------------------------------------------------------------------------
 
-std::string profilesToText(const DisplayProfileLibrary& lib) {
+std::string profilesToText(const DisplayProfileLibrary& lib, const ActiveProfiles& active) {
     json arr = json::array();
     for (const DisplayProfile& p : lib.profiles) arr.push_back(profileToJson(p));
     json j = {{"profiles", arr}};
-    if (!lib.activeId.empty()) j["activeProfile"] = lib.activeId;
-    return j.dump(2);
+    if (!active.spectrum.empty()) j["activeProfile"] = active.spectrum;
+    if (!active.nes.empty()) j["activeProfileNES"] = active.nes;
+    return j.dump(2, ' ', false, json::error_handler_t::replace);
 }
 
-DisplayProfileLibrary profilesFromText(const std::string& text) {
+DisplayProfileLibrary profilesFromText(const std::string& text, ActiveProfiles& active) {
+    active = {};
     DisplayProfileLibrary lib;
     json j = json::parse(text, nullptr, false);
     if (!j.is_object()) return lib;
@@ -251,22 +258,25 @@ DisplayProfileLibrary profilesFromText(const std::string& text) {
             if (!dup) lib.profiles.push_back(std::move(p));
         }
     }
-    it = j.find("activeProfile");
-    if (it != j.end() && it->is_string()) {
-        std::string id = upper(it->get<std::string>());
-        if (lib.find(id)) lib.activeId = id;
-    }
+    auto activeId = [&](const char* key) -> std::string {
+        auto i = j.find(key);
+        const std::string id = i != j.end() && i->is_string() ? upper(i->get<std::string>()) : std::string();
+        return lib.find(id) ? id : std::string();
+    };
+    active.spectrum = activeId("activeProfile");
+    active.nes = activeId("activeProfileNES");
     return lib;
 }
 
-DisplayProfileLibrary loadProfiles() {
+DisplayProfileLibrary loadProfiles(ActiveProfiles& active) {
+    active = {};
     paths::Bytes b;
     if (!paths::readFile(paths::prefDir() + "profiles.json", b)) return {};
-    return profilesFromText(std::string(b.begin(), b.end()));
+    return profilesFromText(std::string(b.begin(), b.end()), active);
 }
 
-bool saveProfiles(const DisplayProfileLibrary& lib) {
-    std::string s = profilesToText(lib);
+bool saveProfiles(const DisplayProfileLibrary& lib, const ActiveProfiles& active) {
+    std::string s = profilesToText(lib, active);
     return paths::writeFile(paths::prefDir() + "profiles.json", s.data(), s.size());
 }
 

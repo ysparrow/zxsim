@@ -11,7 +11,7 @@ namespace zx::ui {
 
 void drawDiskMenuItems(App& app) {
     const EmuStatus& st = app.status;
-    const bool beta = st.betaAvailable;
+    const bool beta = !app.nes() && st.betaAvailable;
     if (ImGui::BeginMenu("Insert Disk", beta)) {
         for (int d = 0; d < 4; ++d) {
             std::string label = std::string("Insert Disk into Drive ") + char('A' + d) + "...";
@@ -34,7 +34,7 @@ void drawDiskMenuItems(App& app) {
         ImGui::EndMenu();
     }
     if (ImGui::MenuItem("Load TR-DOS ROM...", nullptr, false, beta)) app.chooseTRDOSROM();
-    if (!app.trdosLoaded()) {
+    if (!app.nes() && !app.trdosLoaded()) {
         ImGui::BeginDisabled();
         ImGui::TextUnformatted("  TR-DOS ROM not loaded: disks cannot be used yet");
         ImGui::EndDisabled();

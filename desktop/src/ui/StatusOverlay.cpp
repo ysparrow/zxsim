@@ -24,25 +24,28 @@ void drawStatusOverlay(App& app, float topY) {
     const EmuStatus& st = app.status;
     char buf[64];
     std::string line;
+    const bool nes = app.nes();
+    if (nes) line = st.nes.hasCartridge ? st.nes.gameName + " | NES " + nesRegionTitle(st.nes.region) + " | " : "NES (no cartridge) | ";
     SDL_snprintf(buf, sizeof buf, "%.1f fps", st.fps);
     line += buf;
     if (st.turbo) line += " | TURBO";
     if (st.paused) line += " | PAUSED";
-    if (st.tapePresent) {
+    if (!nes && st.tapePresent) {
         SDL_snprintf(buf, sizeof buf, " | TAPE %s %d/%d", st.tapePlaying ? "PLAY" : "STOP",
                      std::min(st.tapeBlock + 1, std::max(st.tapeBlockCount, 1)), st.tapeBlockCount);
         line += buf;
     }
-    std::string rec = recordingText(st);
+    std::string rec = nes ? "" : recordingText(st);
     if (!rec.empty()) line += " | " + rec;
     std::string disks;
-    for (int d = 0; d < 4; ++d) {
+    for (int d = 0; d < 4 && !nes; ++d) {
         if (!st.hasDisk[d]) continue;
         disks += "[";
         disks += char('A' + d);
         disks += st.diskActivity == d ? "*]" : "]";
     }
     if (!disks.empty()) line += " | DISK " + disks;
+    if (nes && st.nes.hasCartridge) line += " | mapper " + std::to_string(st.nes.mapper);
     if (app.audioStarted()) {
         int ms = int(1000.0 * double(st.audioLevel) / double(app.audioSampleRate()));
         SDL_snprintf(buf, sizeof buf, " | audio %dms%s", ms, "");

@@ -1,8 +1,11 @@
 // Persistent settings. Field names match the Swift Codable types (Sources/ZXSim/Settings/Settings.swift)
-// so the JSON can be shared. CRTSettings / presets / display profiles are added in Phase 2/3 (see docs).
+// so the JSON can be shared. The CRT settings, the looks per machine and the display profiles are in
+// CrtSettings.h, MachineDisplay.h and DisplayProfiles.h.
 #pragma once
 #include <string>
 #include <vector>
+
+#include "input/NesControls.h"
 
 namespace zx {
 
@@ -24,7 +27,10 @@ struct AppPrefs {
     bool muted = false;
     JoystickMode joystick = JoystickMode::Keyboard;
     bool glare = true;
+    std::string skin;           // id of the television drawn around the picture (see Skin.h); "": none
     bool autoSaveOnQuit = false;
+    bool swapControllers = false;   // NES: exchange the two game controllers (player 1 and 2)
+    NesControls nesControls;        // NES: keyboard keys and gamepad buttons of both players
 
     bool operator==(const AppPrefs& o) const;
     bool operator!=(const AppPrefs& o) const { return !(*this == o); }
@@ -33,6 +39,8 @@ struct AppPrefs {
 // Loads <pref dir>/prefs.json (missing file or keys keep their defaults).
 AppPrefs loadPrefs();
 bool savePrefs(const AppPrefs& p);
+std::string prefsToText(const AppPrefs& p);
+AppPrefs prefsFromText(const std::string& text);
 
 // Recently opened files, newest first (<pref dir>/recent.json).
 std::vector<std::string> loadRecent();

@@ -48,8 +48,8 @@ For the CRT shader, run the app with test hooks:
 | `ZXSIM_SNAPSHOT=/path.png` `ZXSIM_SNAPSHOT_AFTER=seconds` | save the rendered window (with CRT effects) to a PNG |
 | `ZXSIM_PRESET=raw\|sharp\|pal\|worn` | force a preset (not saved) |
 | `ZXSIM_GLARE=0\|1` | force Screen Glare (not saved) |
-| `ZXSIM_SKIN=id` | show a skin (ids in `Sources/ZXSim/Resources/Skins/skins.json`; not saved; Mac app only) |
-| `ZXSIM_SCALE=1…6` | window size (not saved; Mac app only) |
+| `ZXSIM_SKIN=id` | show a skin (ids in `Sources/ZXSim/Resources/Skins/skins.json`; not saved) |
+| `ZXSIM_SCALE=1…6` | window size (not saved) |
 | `ZXSIM_ROM=/path/48.rom` | use another ROM |
 | `ZXSIM_ALLOW_NO_ROM=1` | run with a blank ROM |
 | `ZXSIM_NO_AUDIO=1` | no audio device; paced by the wall clock |
@@ -83,6 +83,9 @@ ctest --preset windows-msvc-release            # about 15 s
 | `zxbeta_tests` | `Sources/ZXBeta` | WD1793 FDC and TRD/SCL images, image state |
 | `zxmachine_tests` | `Sources/ZXMachine` | boot screen, keyboard, Kempston, `.z80`, media loading, tape recording, save states |
 | `state_store_tests` | `desktop/` | the States folder and state codec of the desktop app (no window needed) |
+| `desktop_nes_tests` | the desktop app's machines: switching, cartridges, battery saves, `.nesstate` files, file routing (no window) |
+| `desktop_settings_tests` | NES controls, gamepads, preferences and looks per machine, profiles, skins (no window) |
+| `desktop_render_tests` | the OpenGL renderer in a hidden window: NES composite decoding, frame formats, cropping, skins; the cases are skipped without OpenGL 3.3 |
 
 Opt-in and optional tests (set the variable in the environment, for example `$env:ZEXALL=1` in PowerShell):
 - `ZEXALL=1` runs zexdoc and zexall (minutes).
@@ -133,7 +136,7 @@ scripts/golden.sh out/build/linux-gcc/tools/zxrun-cli/Release/zxrun
 
 ## Desktop app test hooks
 
-The desktop app has the same hooks as the Mac app (the table above: `ZXSIM_SNAPSHOT`, `ZXSIM_SNAPSHOT_AFTER`, `ZXSIM_PRESET`, `ZXSIM_GLARE`, `ZXSIM_ROM`, `ZXSIM_ALLOW_NO_ROM`, `ZXSIM_NO_AUDIO`, `ZXSIM_DEBUG`, `ZXSIM_STATES_DIR`, the quick save/load, States snapshot and auto-save/resume hooks) plus:
+The desktop app has the same hooks as the Mac app (the table above: `ZXSIM_SNAPSHOT`, `ZXSIM_SNAPSHOT_AFTER`, `ZXSIM_PRESET`, `ZXSIM_GLARE`, `ZXSIM_SKIN`, `ZXSIM_SCALE`, `ZXSIM_NES_SAVES_DIR`, `ZXSIM_ROM`, `ZXSIM_ALLOW_NO_ROM`, `ZXSIM_NO_AUDIO`, `ZXSIM_DEBUG`, `ZXSIM_STATES_DIR`, the quick save/load, States snapshot and auto-save/resume hooks) plus:
 
 | Variable | Effect |
 |---|---|
@@ -141,7 +144,8 @@ The desktop app has the same hooks as the Mac app (the table above: `ZXSIM_SNAPS
 | `ZXSIM_EXIT_AFTER=s` | quit after s seconds |
 | `ZXSIM_LOG=file` | write the log to a file (the Windows exe has no console) |
 | `ZXSIM_TYPE="frame:text"` | type keys from an emulator frame (`zxrun --type` syntax) |
-| `ZXSIM_SHOW=keyboard,blocks` | open the on-screen keyboard / tape block list at start |
+| `ZXSIM_SHOW=keyboard,blocks,nescontrols` | open the on-screen keyboard / tape block list / NES Controls at start |
+| `ZXSIM_PREF_DIR=folder` | use another (existing) folder instead of the per-user data folder |
 | `ZXSIM_SETTINGS=1`, `ZXSIM_MANAGER=1` | open the Display Settings / Manage Profiles windows |
 | `ZXSIM_CLICK="frame:x:y;..."` | synthetic left clicks at window points |
 | `ZXSIM_INSERT_DISK="B:file.trd"`, `ZXSIM_SAVE_DISK="A:out.trd"` | insert a disk at start; export a drive at exit |

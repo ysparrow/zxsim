@@ -1,4 +1,5 @@
 // Headless test hooks driven by environment variables (see the list at the top of App.cpp).
+#include <cstdlib>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -98,10 +99,11 @@ void App::initHooks() {
         }
         log("hook: typing %zu keys from frame %llu to %llu", combos.size(), (unsigned long long)frame, (unsigned long long)f);
     }
-    // ZXSIM_SHOW=keyboard,blocks opens those windows.
+    // ZXSIM_SHOW=keyboard,blocks,nescontrols opens those windows.
     std::string show = getEnv("ZXSIM_SHOW");
     if (show.find("keyboard") != std::string::npos) showSpectrumKeyboard = true;
     if (show.find("blocks") != std::string::npos) showTapeBlocks = true;
+    if (show.find("nescontrols") != std::string::npos) openNesControls();
     // ZXSIM_CLICK="frame:x:y[;frame:x:y...]" left-clicks at window point (x,y), mouse held 10 frames.
     {
         std::string c = getEnv("ZXSIM_CLICK");

@@ -85,9 +85,9 @@ std::string dateText(int64_t t) {
     return buf;
 }
 
-// "12 min emulated" from the frame counter (50.08 frames/s).
-std::string played(uint64_t frames) {
-    int s = int(double(frames) / 50.08);
+// "12 min emulated" from the frame counter.
+std::string played(const StateSummary& state) {
+    int s = int(double(state.frames) / (state.machine == MachineKind::Nes ? 60.1 : 50.08));
     return s < 90 ? std::to_string(s) + " s emulated" : std::to_string(s / 60) + " min emulated";
 }
 
@@ -115,7 +115,9 @@ void drawStatesWindow(App& app) {
     if (opening || app.statesReload) reload(app);
 
     const float fs = ImGui::GetFontSize();
-    ImGui::SetNextWindowSize(ImVec2(fs * 42, fs * 30), ImGuiCond_FirstUseEver);
+    const ImVec2 area = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowPos(ImVec2(fs * 0.5f, fs * 2.5f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(std::min(fs * 47, area.x - fs), std::min(fs * 30, area.y - fs * 3)), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(fs * 28, fs * 14), ImVec2(1e5f, 1e5f));
     if (opening) ImGui::SetNextWindowFocus();
     bool open = true;
@@ -138,10 +140,11 @@ void drawStatesWindow(App& app) {
             ImVec2 ts = ImGui::CalcTextSize(msg);
             ImGui::SetCursorPos(ImVec2(std::max(0.0f, (avail.x - ts.x) * 0.5f), std::max(0.0f, (avail.y - ts.y) * 0.5f)));
             ImGui::TextDisabled("%s", msg);
-        } else if (ImGui::BeginTable("##states", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY |
+        } else if (ImGui::BeginTable("##states", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY |
                                                        ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable)) {
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("Program", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableSetupColumn("Machine", ImGuiTableColumnFlags_WidthFixed, fs * 5.5f);
             ImGui::TableSetupColumn("Kind", ImGuiTableColumnFlags_WidthFixed, fs * 6.5f);
             ImGui::TableSetupColumn("Saved", ImGuiTableColumnFlags_WidthFixed, fs * 10.5f);
             ImGui::TableHeadersRow();
@@ -167,11 +170,18 @@ void drawStatesWindow(App& app) {
                     const ImVec2 t0(rowPos.x + 2, rowPos.y + 3), t1(t0.x + thumbW, t0.y + thumbH);
                     dl->AddRectFilled(t0, t1, IM_COL32(0, 0, 0, 255));
                     if (const Thumb* th = thumbFor(e))
-                        dl->AddImage(ImTextureID(uintptr_t(th->tex)), t0, t1);
+{   // letterboxed: the machines' pictures differ in shape
+                        const float par = e.summary.machine == MachineKind::Nes ? 8.0f / 7.0f : 1.0f;
+                        const float k = std::min(thumbW / (float(th->w) * par), thumbH / float(th->h));
+                        const float w = float(th->w) * par * k, h = float(th->h) * k;
+                        const ImVec2 o(t0.x + (thumbW - w) * 0.5f, t0.y + (thumbH - h) * 0.5f);
+                        dl->AddImage(ImTextureID(uintptr_t(th->tex)), o, ImVec2(o.x + w, o.y + h));
+                    }
                     dl->AddRect(t0, t1, ImGui::GetColorU32(ImGuiCol_Border));
                     const std::string title = e.summary.title.empty() ? baseName(e.path) : e.summary.title;
                     const std::string c = e.contents();
-                    const std::string detail = c.empty() ? paths::fileName(e.path) : c + " | " + played(e.summary.frames);
+                    const bool nes = e.summary.machine == MachineKind::Nes;
+                    const std::string detail = c.empty() && !nes ? paths::fileName(e.path) : (c.empty() ? c : c + " | ") + played(e.summary);
                     const float tx = t1.x + fs * 0.7f;
                     const float mid = rowPos.y + rowH * 0.5f;
                     dl->PushClipRect(ImVec2(tx, rowPos.y), ImVec2(rowPos.x + ImGui::GetContentRegionAvail().x, rowPos.y + rowH), true);
@@ -180,8 +190,11 @@ void drawStatesWindow(App& app) {
                     dl->PopClipRect();
                     ImGui::TableSetColumnIndex(1);
                     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (rowH - ImGui::GetTextLineHeight()) * 0.5f - 2);
-                    ImGui::TextDisabled("%s", e.kindName());
+                    ImGui::TextDisabled("%s", e.summary.machine == MachineKind::Nes ? "NES" : "Spectrum");
                     ImGui::TableSetColumnIndex(2);
+                    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (rowH - ImGui::GetTextLineHeight()) * 0.5f - 2);
+                    ImGui::TextDisabled("%s", e.kindName());
+                    ImGui::TableSetColumnIndex(3);
                     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (rowH - ImGui::GetTextLineHeight()) * 0.5f - 2);
                     ImGui::TextDisabled("%s", dateText(e.date).c_str());
                     ImGui::PopID();

@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "emu/MachineKind.h"
 #include "settings/Settings.h"   // PaletteKind
 
 namespace zx {
@@ -15,6 +16,8 @@ enum class MaskType : int { None = 0, Grille = 1, Shadow = 2 };
 
 const char* presetKey(Preset p);     // "raw", "sharp", "pal", "worn", "custom"
 const char* presetTitle(Preset p);   // "Raw pixels", ...
+// The NES's television is that of the console's region.
+const char* presetTitle(Preset p, MachineKind machine, bool palRegion);
 bool presetFromKey(const std::string& s, Preset& out);
 const char* maskTitle(MaskType m);
 const char* paletteTitle(PaletteKind k);
@@ -26,6 +29,9 @@ struct CRTSettings {
     float chromaBandwidthMHz = 1.3f;
     float lumaBandwidthMHz = 5.0f;
     float delayLine = 0.7f;
+    // NES only: how much of the colour subcarrier gets into the picture's brightness
+    // (0: none, as with separate luma and chroma; 1: a plain notch filter).
+    float dotCrawl = 0.5f;
     float phosphorDecay = 0.30f;
     float scanlines = 0.75f;
     float beamMin = 0.30f;
@@ -49,7 +55,8 @@ struct CRTSettings {
     bool operator==(const CRTSettings& o) const;
     bool operator!=(const CRTSettings& o) const { return !(*this == o); }
 
-    static CRTSettings make(Preset p);
+    // The built-in preset `p` as `machine` uses it.
+    static CRTSettings make(Preset p, MachineKind machine = MachineKind::Spectrum);
     CRTSettings sanitized() const;                  // clamp to slider ranges (non-finite -> default)
     bool sameLook(const CRTSettings& o) const;      // equal ignoring the preset label
 };
@@ -66,8 +73,8 @@ const CrtLimit* crtLimit(float CRTSettings::*field);
 nlohmann::json crtToJson(const CRTSettings& s);
 CRTSettings crtFromJson(const nlohmann::json& j);
 
-// <pref dir>/crt.json
-CRTSettings loadCrt(bool& found);
-bool saveCrt(const CRTSettings& s);
+// <pref dir>/crt.json, for the NES nes-crt.json
+CRTSettings loadCrt(bool& found, MachineKind machine = MachineKind::Spectrum);
+bool saveCrt(const CRTSettings& s, MachineKind machine = MachineKind::Spectrum);
 
 }  // namespace zx

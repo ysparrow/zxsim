@@ -30,6 +30,7 @@ namespace zxgl {
     X(void, TexSubImage2D, (GLenum t, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum fmt,    \
                             GLenum type, const void* data))                                               \
     X(void, TexParameteri, (GLenum t, GLenum pname, GLint param))                                         \
+    X(void, GenerateMipmap, (GLenum target))                                                              \
     X(void, GenFramebuffers, (GLsizei n, GLuint* fbo))                                                    \
     X(void, DeleteFramebuffers, (GLsizei n, const GLuint* fbo))                                           \
     X(void, BindFramebuffer, (GLenum target, GLuint fbo))                                                 \
@@ -62,6 +63,7 @@ namespace zxgl {
     X(void, UseProgram, (GLuint p))                                                                       \
     X(GLint, GetUniformLocation, (GLuint p, const GLchar* name))                                          \
     X(void, Uniform1i, (GLint loc, GLint v))                                                              \
+    X(void, Uniform1ui, (GLint loc, GLuint v))                                                            \
     X(void, Uniform1f, (GLint loc, GLfloat v))                                                            \
     X(void, Uniform2f, (GLint loc, GLfloat a, GLfloat b))                                                 \
     X(void, Uniform4f, (GLint loc, GLfloat a, GLfloat b, GLfloat c, GLfloat d))                           \

@@ -36,13 +36,31 @@ const Shortcut kShortcuts[] = {
 };
 }  // namespace
 
+std::string keyName(int scancode) {
+    const SDL_Scancode sc = SDL_Scancode(scancode);
+    // What the key types in the user's layout; the key's own name when that is no plain character.
+    const SDL_Keycode k = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
+    if (k > 0x20 && k < 0x7F) return SDL_GetKeyName(k);
+    const char* n = SDL_GetScancodeName(sc);
+    return n && *n ? n : "key " + std::to_string(scancode);
+}
+
 const char* shortcutText(Action a) {
     for (const Shortcut& s : kShortcuts)
         if (s.action == a) return s.text;   // first entry wins ("F11" before "Alt+Enter")
     return "";
 }
 
+static bool spectrumOnly(Action a) {
+    switch (a) {
+        case Action::TapePlayStop: case Action::TapeRewind: case Action::SpectrumKeyboard:
+        case Action::TapeBlocks: case Action::ExportSnapshot: return true;
+        default: return false;
+    }
+}
+
 void runAction(App& app, Action a) {
+    if (app.nes() && spectrumOnly(a)) return;
     switch (a) {
         case Action::HelpKeyboard: app.showKeyboardHelp = !app.showKeyboardHelp; break;
         case Action::Reset: app.reset(); break;

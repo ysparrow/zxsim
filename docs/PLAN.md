@@ -51,8 +51,8 @@ ROMs: the 48K ROM is freely distributable (Amstrad permission); TR-DOS ROM loade
   - App: Metal CRT shader.
   - Headless runner: `swift run -c release zxrun --help`.
 - Windows/Linux port: done in phases (core under CMake, SDL3/ImGui front end, CRT pipeline, feature parity, packaging and CI). See [BUILDING.md](BUILDING.md#windows-and-linux-cmake), [ARCHITECTURE.md](ARCHITECTURE.md#desktop-front-end-desktop-windows-and-linux) and [USER_GUIDE.md](USER_GUIDE.md#windows-and-linux). Not yet: an installer with file-type registration, AppImage, code signing.
-- NES / Famicom: core (`M6502`, `NESMachine`), `nesrun` and the Mac front end are done: 14 mappers, NTSC/PAL/Dendy, sound, battery saves, saved states and a composite picture. See [EMULATION.md](EMULATION.md) and the [known gaps](TESTING.md#known-gaps).
-  - Left: NES in the Windows/Linux front end; expansion audio and more Famicom mappers; tuning the composite picture on real games.
+- NES / Famicom: core (`M6502`, `NESMachine`), `nesrun` and both front ends (Mac, Windows/Linux) are done: 14 mappers, NTSC/PAL/Dendy, sound, battery saves, saved states and a composite picture. See [EMULATION.md](EMULATION.md) and the [known gaps](TESTING.md#known-gaps).
+  - Left: expansion audio and more Famicom mappers; tuning the composite picture on real games.
 - Next:
   - Auto-play for custom loaders (e.g. the TZX of Exolon). Auto-type LOAD "" on tape open is done.
   - Interactive testing of the app (menus, keyboard, gamepad).

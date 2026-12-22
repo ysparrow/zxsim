@@ -216,6 +216,15 @@ void App::loadTRDOS(const Bytes& data) {
     }});
 }
 
+// The one next to the program or in the data folder.
+void App::loadStoredTRDOS() {
+    auto trdos = paths::findRom("trdos.rom");
+    if (!trdos) return;
+    emulator_->send(cmd::LoadTRDOSROM{std::move(*trdos), [this](bool ok) {
+        post([this, ok] { trdosLoaded_ = ok; if (!ok) log("TR-DOS ROM rejected by machine"); });
+    }});
+}
+
 void App::chooseTRDOSROM() {
     static const SDL_DialogFileFilter filters[] = {{"ROM images", "rom;bin"}, {"All files", "*"}};
     SDL_ShowOpenFileDialog([](void* ud, const char* const* list, int) {

@@ -6,7 +6,7 @@
 //  * New menu item  -> ui/Menu*.cpp (one function per menu) calling an App action.
 //  * New shortcut   -> ui/Shortcuts.cpp table.
 //  * New window     -> add a `show...` flag + draw function in ui/, call it from App::drawUI().
-//  * New emu action -> cmd:: struct in emu/Emulator.h + handler in Emulator::handle().
+//  * New emu action -> cmd:: struct in emu/EmuTypes.h + handler in the machine's core (see there).
 #pragma once
 #include <SDL3/SDL.h>
 
@@ -20,9 +20,11 @@
 #include "audio/AudioOut.h"
 #include "emu/Emulator.h"
 #include "emu/FrameMailbox.h"
+#include "emu/NesSaves.h"
 #include "emu/StateCodec.h"
 #include "input/Gamepads.h"
 #include "input/InputManager.h"
+#include "input/NesControlsEditor.h"
 #include "settings/Settings.h"
 #include "video/Renderer.h"
 
@@ -41,6 +43,8 @@ public:
     bool menuVisible = true;        // F10
     bool showKeyboardHelp = false;  // F1 / Help menu
     bool showTapeBlocks = false;    // Tape > Block List (ui/TapeBlockWindow.cpp)
+    bool showNesControls = false;   // Machine > NES Controls (ui/NesControlsWindow.cpp)
+    NesControlsEditor nesEditor;
     bool showSpectrumKeyboard = false;  // F8 / Machine > Show Spectrum Keyboard (ui/KeyboardOverlay.cpp)
     bool recordArmed = false;       // Tape > Record Tape Output
     KeyMask heldMatrix = 0;         // matrix keys currently pressed (highlight on the on-screen keyboard)
@@ -54,7 +58,9 @@ public:
     bool audioStarted() const { return audio_.started(); }
     int audioSampleRate() const { return audio_.sampleRate(); }
     double displayFPS() const { return renderer_ ? renderer_->displayFPS() : 0; }
-    bool uiWantsKeyboard() const;   // a menu/popup/text field is open: keys must not reach the Spectrum
+    bool uiWantsKeyboard() const;   // a menu/popup/text field is open: keys must not reach the machine
+    MachineKind machine() const { return machine_; }   // the active one
+    bool nes() const { return machine_ == MachineKind::Nes; }
 
     // ---- actions (menus / shortcuts) -------------------------------------------------------
     void post(std::function<void()> fn);                 // any thread -> main thread, next frame
@@ -62,7 +68,7 @@ public:
     void confirm(const std::string& title, const std::string& text, const std::string& okLabel,
                  std::function<void()> onOk, const std::string& cancelLabel = "");
 
-    void openFile(const std::string& path);              // loads by extension (zip/tape/disk/snapshot/state)
+    void openFile(const std::string& path);              // loads by type (zip/tape/disk/snapshot/state/.nes)
     void openFileDialog();
     void reset();
     void setPaused(bool p);
@@ -74,7 +80,14 @@ public:
     void toggleFullscreen();
     void setWindowScale(int scale);
     void commitPrefs();                                  // apply changed `prefs` to the machine/UI and save
-    void requestQuit();
+    void requestQuit() { quitStep(0); }
+
+    // The two machines (app/AppMachines.cpp)
+    bool switchMachine(MachineKind kind);                // false: the Spectrum has no ROM and none was chosen
+    void setNesRegion(NesRegionChoice r);
+    void powerCycle();
+    void openNesControls();
+    std::vector<std::string> gamepadNames() const { return gamepads_.names(); }
 
     // Tape recording / disks (app/AppMedia.cpp)
     void toggleRecording();
@@ -105,6 +118,7 @@ public:
     void exportSnapshot();
     void loadState(const std::string& path, const std::string& message = "State loaded");
     bool hasQuickState() const { return hasQuick_; }
+    bool canSave() const { return !nes() || status.nes.hasCartridge; }   // nothing to save on an empty NES
     StateStore& stateStore() { return store_; }
     void toast(const std::string& text);
     void programOpened(const std::string& fileName);
@@ -122,7 +136,18 @@ private:
     bool initWindow();
     bool initImGui();
     void shutdown();
-    bool acquireRom(Bytes& rom);
+    enum class RomChoice { Rom, NesOnly, Cancel };
+    RomChoice promptSpectrumRom(bool atLaunch, Bytes& rom);
+    bool ensureSpectrum();           // finds or asks for the ROM when the app started without one
+    void sendSpectrumPrefs();
+    void loadStoredTRDOS();
+    void openNes(const std::string& path, NesCartridge rom);
+    void openSpectrum(const std::string& path);
+    std::string flushNesBattery();   // waits for the emulation thread; error message or empty
+    void quitStep(int step);
+    // Size of the picture (with the skin around it) in pixels at a window scale.
+    Skin::Size contentSize(float scale, bool aspect) const;
+    void updateGeometry();           // follows the machine, its region, the crop and the skin
     void handleEvent(const SDL_Event& e);
     void drawUI();
     void tick(double now);
@@ -155,6 +180,12 @@ private:
     InputManager input_;
     AppPrefs applied_;
     bool appliedValid_ = false;
+    MachineKind machine_ = MachineKind::Spectrum;
+    bool spectrumAvailable_ = false;
+    NesLibrary nesLibrary_{""};
+    bool saveErrorShown_ = false;
+    std::vector<float> shownGeometry_;
+    bool geometryPending_ = false;   // changed in full screen
     bool paused_ = false, turboToggled_ = false, turboHeld_ = false;
     bool trdosLoaded_ = false;
     StateStore store_{""};
@@ -165,7 +196,12 @@ private:
     void autoSaveOnQuit();
     void offerResume();
     bool autoSaveEnabled() const;
-    void saveStateTo(const std::string& path, const std::string& message);
+    void saveStateTo(const std::string& path, MachineKind machine, const std::string& message);
+    std::string programOf(MachineKind machine) const;   // slot name: for the NES the cartridge's
+    void loadNesState(const std::string& path, const std::string& message);
+    void sendNesState(const std::string& path, const std::string& message, std::optional<NesLibrary::Found> rom, uint32_t crc);
+    void locateNesRom(const std::string& path, const std::string& message, uint32_t crc, const std::string& romName, bool again);
+    void stateLoaded(const std::string& path, const std::string& message, const std::string& warning);
     double hookQuickSave_ = -1, hookQuickLoad_ = -1, hookStatesSnap_ = -1;
     std::string hookStatesPath_;
     Gamepads gamepads_;

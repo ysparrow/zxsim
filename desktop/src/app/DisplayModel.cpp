@@ -1,5 +1,6 @@
 #include "app/DisplayModel.h"
 
+#include <cstdio>
 #include <SDL3/SDL.h>
 #include <imgui.h>
 
@@ -13,14 +14,71 @@
 namespace zx {
 
 DisplayLook DisplayModel::currentLook() const {
-    return DisplayLook(crt, app_.prefs.glare, app_.prefs.aspectCorrection, app_.prefs.frameBlending);
+    return DisplayLook(crt, app_.prefs.glare, app_.prefs.aspectCorrection, app_.prefs.frameBlending, app_.prefs.skin);
+}
+
+// ---- One look per machine -----------------------------------------------------------------------
+
+MachineDisplay DisplayModel::liveLook() const {
+    MachineDisplay d;
+    d.crt = crt;
+    d.glare = app_.prefs.glare;
+    d.aspectCorrection = app_.prefs.aspectCorrection;
+    d.frameBlending = app_.prefs.frameBlending;
+    d.skin = app_.prefs.skin;
+    d.activeProfile = lib.activeId;
+    d.cropOverscan = crop_;
+    return d;
+}
+
+ActiveProfiles DisplayModel::activeProfiles() const {
+    if (machine_ == MachineKind::Nes) return {other_.activeProfile, lib.activeId};
+    return {lib.activeId, other_.activeProfile};
+}
+
+void DisplayModel::swapLook(MachineKind kind) {
+    if (kind == machine_) return;
+    flush(true);   // pending changes belong to the look being left
+    MachineDisplay in = other_;
+    if (forcedPreset_) { in.crt = CRTSettings::make(*forcedPreset_, kind); in.activeProfile.clear(); }
+    other_ = liveLook();
+    machine_ = kind;
+    app_.prefs.glare = in.glare;
+    app_.prefs.aspectCorrection = in.aspectCorrection;
+    app_.prefs.frameBlending = in.frameBlending;
+    app_.prefs.skin = in.skin;
+    crt = in.crt;
+    lib.activeId = lib.find(in.activeProfile) ? in.activeProfile : "";
+    pushToRenderer();
+    app_.commitPrefs();
+}
+
+int DisplayModel::cropLines(MachineKind kind) const {
+    return kind == MachineKind::Nes ? MachineDisplay::cropLines(crop_, palRegion_) : 0;
+}
+
+void DisplayModel::toggleCropOverscan() {
+    if (machine_ != MachineKind::Nes) return;
+    crop_ = !cropsOverscan();
+    savePrefs();
+}
+
+void DisplayModel::savePrefs() {
+    if (suppressPersist) return;
+    zx::savePrefs(sharedPrefs(app_.prefs, machine_, other_));
+    if (machine_ == MachineKind::Nes) saveNesDisplayOptions(liveLook());
 }
 
 void DisplayModel::load() {
     bool found = false;
     CRTSettings s = loadCrt(found);
     if (found) crt = s;
-    lib = loadProfiles();
+    ActiveProfiles active;
+    lib = loadProfiles(active);
+    lib.activeId = lib.find(active.spectrum) ? active.spectrum : "";
+    other_ = loadNesDisplay();
+    other_.activeProfile = active.nes;
+    crop_ = other_.cropOverscan;
     showSettings = !getEnv("ZXSIM_SETTINGS").empty();   // test hooks: open the windows at start
     showManager = !getEnv("ZXSIM_MANAGER").empty();
 }
@@ -30,8 +88,8 @@ void DisplayModel::flush(bool force) {
     if (!force && ImGui::GetCurrentContext() && ImGui::IsAnyMouseDown()) return;   // not while a slider is dragged
     dirty_ = false;
     if (suppressPersist) return;
-    saveCrt(crt);
-    saveProfiles(lib);
+    saveCrt(crt, machine_);
+    saveProfiles(lib, activeProfiles());
 }
 
 void DisplayModel::pushToRenderer() { app_.renderer().setCrt(crt); }
@@ -40,9 +98,14 @@ void DisplayModel::test_preset(const std::string& key) {
     Preset p;
     if (!presetFromKey(key, p)) return;
     suppressPersist = true;
+    forcedPreset_ = p;
     lib.activeId.clear();
-    crt = CRTSettings::make(p);
-    pushToRenderer();
+    crt = CRTSettings::make(p, machine_);
+}
+
+void DisplayModel::test_skin(const std::string& id) {
+    suppressPersist = true;
+    app_.prefs.skin = other_.skin = id;
 }
 
 // ---- Applying -----------------------------------------------------------------------------------
@@ -56,7 +119,7 @@ void DisplayModel::edited() {
 
 void DisplayModel::selectBuiltIn(Preset p) {
     lib.activeId.clear();
-    crt = CRTSettings::make(p);
+    crt = CRTSettings::make(p, machine_);
     pushToRenderer();
     markDirty();
 }
@@ -72,6 +135,7 @@ void DisplayModel::apply(const DisplayLook& look) {
     app_.prefs.glare = look.glare;
     app_.prefs.aspectCorrection = look.aspectCorrection;
     app_.prefs.frameBlending = look.frameBlending;
+    app_.prefs.skin = look.skin;
     crt = look.crt;
     pushToRenderer();
     app_.commitPrefs();
@@ -109,7 +173,7 @@ void DisplayModel::beginSaveAs() {
     prompt.open = true;
     const DisplayProfile* a = lib.active();
     setBuf(prompt.buf, sizeof prompt.buf, a ? a->name : "");
-    prompt.message = "Saves the current display settings (CRT sliders, Screen Glare, Aspect Correction and Frame Blending) under a name.";
+    prompt.message = "Saves the current display settings (CRT sliders, Screen Glare, Aspect Correction, Frame Blending and Skin) under a name.";
 }
 
 void DisplayModel::beginRename(const std::string& id) {
@@ -152,6 +216,7 @@ void DisplayModel::deleteProfile(const std::string& id) {
     app_.confirm("Delete the profile \"" + p->name + "\"?",
                  "This cannot be undone. The current display settings stay as they are.", "Delete", [this, id] {
                      lib.remove(id);
+                     if (other_.activeProfile == id) other_.activeProfile.clear();
                      if (selectedId == id) selectedId.clear();
                      markDirty();
                  });

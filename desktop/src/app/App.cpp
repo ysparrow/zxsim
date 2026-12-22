@@ -5,12 +5,14 @@
 //   ZXSIM_EXIT_AFTER=s       quit after s seconds        ZXSIM_LOG=<file>, ZXSIM_DEBUG=1   logging
 //   ZXSIM_TYPE="frame:text"  type keys from emulator frame N (zxrun --type syntax: ENTER SPACE CAPS SYMBOL, chords
 //                            like SYMBOL+P, strings of characters; keys held 6 frames, 8 frames apart)
-//   ZXSIM_SHOW=keyboard,blocks   open the on-screen keyboard / tape block list at start
+//   ZXSIM_SHOW=keyboard,blocks,nescontrols   open the on-screen keyboard / tape block list / NES Controls at start
 //   ZXSIM_CLICK="frame:x:y;..."  synthetic left clicks at window points (mouse held 10 frames)
 //   ZXSIM_INSERT_DISK="B:file.trd"  insert a disk at start    ZXSIM_SAVE_DISK="A:out.trd"  export a drive at exit
 //   ZXSIM_RECORD_ARM=1       arm Tape > Record Tape Output at start
 //   ZXSIM_SAVE_RECORDED=<f.tap|f.tzx>    at exit export the recorded blocks (format by extension)
 //   ZXSIM_APPEND_RECORDED=<f.tap|f.tzx>  at exit append them to that file (same logic as Tape > Append)
+//   ZXSIM_PRESET=<key>, ZXSIM_GLARE=0|1, ZXSIM_SKIN=<id|none>, ZXSIM_SCALE=n   the look, for both machines; not saved
+//   ZXSIM_PREF_DIR=<folder>  settings, states and saves go there instead of the user's data folder
 //   ZXSIM_RESTORE_WINDOW=1   with the hooks above, still restore/save the remembered window geometry
 
 #include <imgui.h>
@@ -30,34 +32,6 @@ namespace zx {
 
 namespace {
 
-const char* const kExtensions[] = {"tap", "tzx", "wav", "trd", "scl", "sna", "z80", "zxstate", "zip"};
-
-bool supportedExtension(const std::string& ext) {
-    for (const char* e : kExtensions)
-        if (ext == e) return true;
-    return false;
-}
-
-struct DialogResult {
-    bool done = false;
-    std::string path;
-};
-
-void SDLCALL onRomChosen(void* ud, const char* const* list, int /*filter*/) {
-    auto* r = static_cast<DialogResult*>(ud);
-    if (list && list[0]) r->path = list[0];
-    r->done = true;
-}
-
-// Blocking "choose a ROM" dialog (used before the window exists).
-bool chooseRomFile(Bytes& out) {
-    DialogResult res;
-    SDL_ShowOpenFileDialog(onRomChosen, &res, nullptr, nullptr, 0, nullptr, false);
-    while (!res.done) { SDL_PumpEvents(); SDL_Delay(20); }
-    if (res.path.empty()) return false;
-    return paths::readFile(res.path, out);
-}
-
 double envDouble(const char* name, double dflt) {
     std::string v = getEnv(name);
     if (v.empty()) return dflt;
@@ -74,39 +48,6 @@ App::~App() = default;
 // ---------------------------------------------------------------------------------------------
 // Startup / shutdown
 
-bool App::acquireRom(Bytes& rom) {
-    if (auto r = paths::findRom("48.rom")) { rom = std::move(*r); return true; }
-    if (!getEnv("ZXSIM_ALLOW_NO_ROM").empty()) {
-        log("no ROM: running with a blank ROM (ZXSIM_ALLOW_NO_ROM)");
-        rom.assign(16384, 0);
-        return true;
-    }
-    const std::string msg = "ZXSim needs the 16 KB ZX Spectrum 48K ROM image (48.rom). Choose the file; it will be copied to " +
-                            paths::prefDir();
-    SDL_MessageBoxButtonData buttons[2] = {
-        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose File..."},
-        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
-    };
-    SDL_MessageBoxData mb{};
-    mb.flags = SDL_MESSAGEBOX_WARNING;
-    mb.title = "48K ROM not found";
-    mb.message = msg.c_str();
-    mb.numbuttons = 2;
-    mb.buttons = buttons;
-    int pressed = 0;
-    if (!SDL_ShowMessageBox(&mb, &pressed) || pressed != 1) return false;
-    Bytes data;
-    if (!chooseRomFile(data)) return false;
-    std::string err = paths::storeRom("48.rom", data);
-    if (!err.empty()) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Not a 16K ROM image", err.c_str(), nullptr);
-        if (data.size() != 16384) return false;
-        log("%s", err.c_str());   // stored copy failed but the ROM itself is fine
-    }
-    rom = std::move(data);
-    return true;
-}
-
 bool App::initWindow() {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
@@ -114,10 +55,8 @@ bool App::initWindow() {
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
 
-    const float par = prefs.aspectCorrection ? 1.0546f : 1.0f;
-    const int w = int(std::lround(FrameMailbox::kWidth * prefs.windowScale * par));
-    const int h = FrameMailbox::kHeight * prefs.windowScale + 24;
-    window_ = SDL_CreateWindow("ZXSim", w, h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    const Skin::Size size = contentSize(float(prefs.windowScale), prefs.aspectCorrection);
+    window_ = SDL_CreateWindow("ZXSim", int(std::lround(size.w)), int(std::lround(size.h)) + 24, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!window_) {
         log("window creation failed: %s", SDL_GetError());
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ZXSim", "Could not create an OpenGL 3.3 window.", nullptr);
@@ -136,7 +75,6 @@ bool App::initWindow() {
     if (density_ <= 0) density_ = 1;
     uiScale_ = SDL_GetWindowDisplayScale(window_);
     if (uiScale_ <= 0) uiScale_ = 1;
-    SDL_SetWindowMinimumSize(window_, 176, 148);
     return true;
 }
 
@@ -151,8 +89,8 @@ bool App::initImGui() {
     // Rasterise the font at the real pixel size; FontGlobalScale maps it back to points.
     const float px = 15.0f * uiScale_;
     ImFont* font = nullptr;
-    // Latin-1 plus the arrows used by the on-screen keyboard.
-    static const ImWchar glyphRanges[] = {0x20, 0xFF, 0x2190, 0x2193, 0};
+    // Latin-1, Cyrillic (names of skins and games), the arrows used by the on-screen keyboard.
+    static const ImWchar glyphRanges[] = {0x20, 0xFF, 0x400, 0x4FF, 0x2190, 0x2193, 0};
 #ifdef _WIN32
     std::string root = getEnv("SystemRoot");
     if (root.empty()) root = "C:\\Windows";
@@ -165,6 +103,19 @@ bool App::initImGui() {
         fontPx_ = std::floor(13.0f * uiScale_);
         cfg.SizePixels = fontPx_;
         io.Fonts->AddFontDefault(&cfg);
+        // The built-in font is Latin only: Cyrillic comes from a common system font, if there is one.
+        static const ImWchar cyrillic[] = {0x400, 0x4FF, 0};
+        for (const char* f : {"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                              "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+                              "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                              "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
+                              "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf"}) {
+            if (!paths::fileExists(f)) continue;
+            ImFontConfig merge;
+            merge.MergeMode = true;
+            io.Fonts->AddFontFromFileTTF(f, fontPx_, &merge, cyrillic);
+            break;
+        }
     }
     io.FontGlobalScale = 1.0f / density_;
     ImGui::GetStyle().ScaleAllSizes(uiScale_ / density_);
@@ -188,21 +139,41 @@ int App::run(int argc, char** argv) {
     prefs = loadPrefs();
     recent = loadRecent();
 
+    nesLibrary_ = NesLibrary::standard(paths::prefDir());
+    std::vector<std::string> files;
+    for (int i = 1; i < argc; ++i)
+        if (argv[i][0] != '-') files.push_back(argv[i]);
+
+    // A NES file needs no Spectrum ROM.
+    const bool onlyNes = !files.empty() && std::all_of(files.begin(), files.end(), [](const std::string& f) { return routeFile(f).isNes(); });
     Bytes rom;
-    if (!acquireRom(rom)) { SDL_Quit(); return 1; }
+    if (auto found = paths::findRom("48.rom")) {
+        rom = std::move(*found);
+    } else if (!getEnv("ZXSIM_ALLOW_NO_ROM").empty()) {
+        log("no ROM: running with a blank ROM (ZXSIM_ALLOW_NO_ROM)");
+        rom.assign(16384, 0);
+    } else if (!onlyNes && promptSpectrumRom(true, rom) == RomChoice::Cancel) {
+        SDL_Quit();
+        return 1;
+    }
+    spectrumAvailable_ = !rom.empty();
+    const MachineKind initial = onlyNes || rom.empty() ? MachineKind::Nes : MachineKind::Spectrum;
+
+    display.load();
+    if (std::string e = getEnv("ZXSIM_PRESET"); !e.empty()) display.test_preset(e);   // test hooks, not saved
+    if (std::string e = getEnv("ZXSIM_GLARE"); !e.empty()) display.glareOverride = e != "0";
+    if (std::string e = getEnv("ZXSIM_SKIN"); !e.empty()) display.test_skin(e == "none" ? "" : e);
+    if (int n = int(envDouble("ZXSIM_SCALE", 0)); n > 0) { display.suppressPersist = true; prefs.windowScale = std::clamp(n, 1, 6); }
 
     if (!initWindow()) { shutdown(); return 1; }
     if (!initImGui()) { log("ImGui init failed"); shutdown(); return 1; }
 
     renderer_ = std::make_unique<Renderer>(mailbox_);
     if (!renderer_->init()) log("renderer init failed");
-    display.load();
-    if (std::string e = getEnv("ZXSIM_PRESET"); !e.empty()) display.test_preset(e);   // test hook, not saved
-    if (std::string e = getEnv("ZXSIM_GLARE"); !e.empty()) display.glareOverride = e != "0";   // test hook, not saved
     display.pushToRenderer();
 
     if (getEnv("ZXSIM_NO_AUDIO").empty()) audio_.start();
-    emulator_ = std::make_unique<Emulator>(rom, audio_.ring, mailbox_, audio_.sampleRate(), audio_.started());
+    emulator_ = std::make_unique<Emulator>(std::move(rom), BatteryStore::standard(paths::prefDir()).directory(), audio_.ring, mailbox_, audio_.sampleRate(), audio_.started());
 
     input_.send = [this](EmuCommand c) { emulator_->send(std::move(c)); };
     input_.onTurbo = [this](bool on) { turboHeld_ = on; updateTurbo(); };
@@ -214,11 +185,11 @@ int App::run(int argc, char** argv) {
     applyPrefs(nullptr);
     applied_ = prefs;
     appliedValid_ = true;
-    if (auto trdos = paths::findRom("trdos.rom")) {
-        emulator_->send(cmd::LoadTRDOSROM{std::move(*trdos), [this](bool ok) {
-            post([this, ok] { trdosLoaded_ = ok; if (!ok) log("TR-DOS ROM rejected by machine"); });
-        }});
-    }
+    if (spectrumAvailable_) loadStoredTRDOS();
+    nesEditor.onChange = [this](const NesControls& c) { prefs.nesControls = c; commitPrefs(); };
+    nesEditor.keyName = ui::keyName;
+    if (initial == MachineKind::Nes) switchMachine(initial);
+    updateGeometry();
     applyWindowScale();
     restoreWindowState();
     SDL_ShowWindow(window_);
@@ -231,10 +202,9 @@ int App::run(int argc, char** argv) {
     exitAt_ = envDouble("ZXSIM_EXIT_AFTER", 0);
     initHooks();
 
-    for (int i = 1; i < argc; ++i)
-        if (argv[i][0] != '-') openFile(argv[i]);
+    for (const std::string& f : files) openFile(f);
     stateInit();
-    { bool anyFile = false; for (int i = 1; i < argc; ++i) anyFile = anyFile || argv[i][0] != '-'; if (!anyFile) offerResume(); }
+    if (files.empty()) offerResume();
 
     while (running_) {
         SDL_Event e;
@@ -273,7 +243,7 @@ void App::shutdown() {
     autoSaveOnQuit();
     if (window_ && emulator_) { saveWindowStateNow(); finishHooks(); }
     gamepads_.close();
-    savePrefs(prefs);
+    display.savePrefs();
     saveRecent(recent);
     if (emulator_) emulator_->stop();
     audio_.stop();
@@ -300,13 +270,19 @@ void App::tick(double now) {
     if (now - lastStatus_ >= 0.05) {
         lastStatus_ = now;
         status = emulator_->status();
+        updateGeometry();
+        // One message per run of failures; the core keeps trying.
+        if (!status.nes.saveError.empty() && !saveErrorShown_) showMessage("Could not save the game", status.nes.saveError);
+        saveErrorShown_ = !status.nes.saveError.empty();
+        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_));
+        renderer_->displayHz = mode ? double(mode->refresh_rate) : 0;
     }
     runHooks();
-    if (!(SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS)) {
-        input_.setGamepad(0);
-    } else {
-        input_.setGamepad(gamepads_.poll());
-    }
+    std::vector<PadMask> pads;
+    if (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) pads = gamepads_.poll();
+    nesEditor.padConnected = gamepads_.count() > 0;
+    if (nesEditor.padsChanged(pads)) pads.clear();   // a button is being chosen: it does not play
+    input_.setGamepads(pads);
     stateTick(now);
     if (exitAt_ > 0 && now - startTime_ >= exitAt_) running_ = false;
     if (debugEnabled() && now - lastDebug_ >= 1.0) {
@@ -344,6 +320,7 @@ void App::drawUI() {
     display.flush(false);
     ui::drawTapeBlockWindow(*this);
     ui::drawSpectrumKeyboard(*this);
+    ui::drawNesControls(*this);
     ui::drawStatesWindow(*this);
     ui::drawToast(*this);
     ui::drawMessages(*this);
@@ -371,10 +348,17 @@ void App::handleEvent(const SDL_Event& e) {
     switch (e.type) {
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED: requestQuit(); break;
-        case SDL_EVENT_WINDOW_FOCUS_LOST: input_.releaseAll(); break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST: input_.releaseAll(); nesEditor.stop(); break;
+        case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+            if (geometryPending_) { geometryPending_ = false; applyWindowScale(); }
+            break;
         case SDL_EVENT_GAMEPAD_ADDED:
         case SDL_EVENT_GAMEPAD_REMOVED: gamepads_.handleEvent(e); break;
         case SDL_EVENT_KEY_DOWN:
+            if (nesEditor.waiting()) {   // the key is being chosen in NES Controls
+                if (!e.key.repeat) nesEditor.keyPressed(e.key.scancode);
+                break;
+            }
             if (ui::handleShortcut(*this, e.key)) break;
             if (uiWantsKeyboard()) break;
             input_.keyDown(e.key.scancode, e.key.repeat);
@@ -406,27 +390,17 @@ void App::confirm(const std::string& title, const std::string& text, const std::
 }
 
 void App::openFile(const std::string& path) {
-    const std::string ext = paths::extensionLower(path);
-    const std::string name = paths::fileName(path);
-    if (!supportedExtension(ext)) {
-        showMessage("Unsupported file type", "ZXSim opens .tap .tzx .wav .trd .scl .sna .z80 .zxstate and .zip files.");
-        return;
+    FileRoute r = routeFile(path);
+    switch (r.kind) {
+        case FileRoute::Unsupported:
+            showMessage("Unsupported file type", "ZXSim opens .tap .tzx .wav .trd .scl .sna .z80 .zxstate .nes .nesstate and .zip files.");
+            break;
+        case FileRoute::Unreadable: showMessage("Could not read file", path); break;
+        case FileRoute::NesState:
+        case FileRoute::SpectrumState: loadState(path); break;   // app/AppStates.cpp
+        case FileRoute::NesRom: openNes(path, std::move(r.cartridge)); break;
+        case FileRoute::Spectrum: openSpectrum(path); break;
     }
-    Bytes data;
-    if (!paths::readFile(path, data)) { showMessage("Could not read file", path); return; }
-    if (ext == "zxstate") {
-        loadState(path);   // app/AppStates.cpp
-        return;
-    }
-    emulator_->send(cmd::LoadFile{std::move(data), name, [this, name, path](std::string err) {
-        post([this, name, path, err] {
-            if (!err.empty()) { showMessage("Could not open " + name, err); return; }
-            programOpened(name);
-            addRecent(recent, path);
-            noteOpened(path);
-            saveRecent(recent);
-        });
-    }});
 }
 
 static void SDLCALL onOpenDialog(void* ud, const char* const* list, int /*filter*/) {
@@ -439,13 +413,16 @@ static void SDLCALL onOpenDialog(void* ud, const char* const* list, int /*filter
 
 void App::openFileDialog() {
     static const SDL_DialogFileFilter filters[] = {
-        {"Spectrum files", "tap;tzx;wav;trd;scl;sna;z80;zxstate;zip"},
+        {"Spectrum and NES files", "tap;tzx;wav;trd;scl;sna;z80;zxstate;nes;nesstate;zip"},
         {"All files", "*"},
     };
     SDL_ShowOpenFileDialog(onOpenDialog, this, window_, filters, 2, nullptr, true);
 }
 
-void App::reset() { emulator_->send(cmd::Reset{}); }
+void App::reset() {
+    if (nes() && !status.nes.hasCartridge) return;
+    emulator_->send(cmd::Reset{});
+}
 
 void App::setPaused(bool p) {
     paused_ = p;
@@ -479,12 +456,31 @@ void App::setWindowScale(int scale) {
     commitPrefs();
 }
 
+Skin::Size App::contentSize(float scale, bool aspect) const {
+    const FrameFormat f = FrameFormat::nominal(machine_);
+    const float par = !aspect ? 1.0f : nes() ? status.nes.pixelAspect : f.pixelAspect;
+    const Skin::Size picture{std::round(float(f.width) * scale * par), float(f.height - 2 * display.cropLines(machine_)) * scale};
+    const Skin* skin = findSkin(prefs.skin);
+    return skin ? skin->frameSize(picture) : picture;
+}
+
+void App::updateGeometry() {
+    display.setPalRegion(status.nes.region != NesRegionChoice::Ntsc);
+    renderer_->cropLines[size_t(MachineKind::Nes)] = display.cropLines(MachineKind::Nes);
+    const Skin::Size one = contentSize(1, prefs.aspectCorrection), plain = contentSize(0.5f, false);
+    const std::vector<float> now{float(machine_), one.w, one.h};
+    if (now == shownGeometry_) return;
+    shownGeometry_ = now;
+    SDL_SetWindowMinimumSize(window_, int(plain.w), int(plain.h));
+    if (fullscreen()) geometryPending_ = true; else applyWindowScale();
+}
+
 void App::applyWindowScale() {
     if (!window_ || fullscreen()) return;
-    const float par = prefs.aspectCorrection ? 1.0546f : 1.0f;
     const float barPts = menuVisible ? fontPx_ / density_ + ImGui::GetStyle().FramePadding.y * 2 : 0.0f;
-    float w = std::round(FrameMailbox::kWidth * prefs.windowScale * par) / density_;
-    float h = float(FrameMailbox::kHeight * prefs.windowScale) / density_ + barPts;
+    const Skin::Size size = contentSize(float(prefs.windowScale), prefs.aspectCorrection);
+    float w = std::round(size.w) / density_;
+    float h = std::round(size.h) / density_ + barPts;
     // Large scales (5x, 6x) may not fit: shrink to the screen, keeping the aspect.
     SDL_Rect usable;
     if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window_), &usable)) {
@@ -502,15 +498,19 @@ void App::applyPrefs(const AppPrefs* old) {
     renderer_->glare = prefs.glare;
     if (display.glareOverride >= 0) renderer_->glare = display.glareOverride != 0;
     renderer_->aspectCorrection = prefs.aspectCorrection;
+    renderer_->setSkin(prefs.skin);
     auto changed = [&](auto AppPrefs::*f) { return !old || old->*f != prefs.*f; };
     if (changed(&AppPrefs::fastLoad)) emulator_->send(cmd::SetFastLoad{prefs.fastLoad});
     if (changed(&AppPrefs::fastSave)) emulator_->send(cmd::SetFastSave{prefs.fastSave});
     if (changed(&AppPrefs::autoTape)) emulator_->send(cmd::SetAutoTape{prefs.autoTape});
     if (changed(&AppPrefs::autoLoadTape)) emulator_->send(cmd::SetAutoLoad{prefs.autoLoadTape});
     if (changed(&AppPrefs::tapeSound)) emulator_->send(cmd::SetTapeSound{prefs.tapeSound});
+    if (changed(&AppPrefs::swapControllers)) input_.setSwapControllers(prefs.swapControllers);
+    if (changed(&AppPrefs::nesControls)) { input_.setNesControls(prefs.nesControls); nesEditor.controls = prefs.nesControls; }
     if (changed(&AppPrefs::muted)) audio_.setMuted(prefs.muted);
     if (changed(&AppPrefs::joystick)) input_.setJoystick(prefs.joystick);
-    if (old && (changed(&AppPrefs::windowScale) || changed(&AppPrefs::aspectCorrection))) applyWindowScale();
+    if (old && changed(&AppPrefs::windowScale)) applyWindowScale();
+    if (old) updateGeometry();   // the aspect, the skin
 }
 
 void App::commitPrefs() {
@@ -519,22 +519,30 @@ void App::commitPrefs() {
     applied_ = prefs;
     applyPrefs(appliedValid_ ? &old : nullptr);
     appliedValid_ = true;
-    savePrefs(prefs);
+    display.savePrefs();
 }
 
-void App::requestQuit() {
+// Each question that is answered "Quit Anyway" goes on with the next step.
+void App::quitStep(int step) {
     const bool hooks = !snapshotPath_.empty() || exitAt_ > 0;
-    if (!hooks) {
+    if (step <= 0 && !hooks) {
         for (int d = 0; d < 4; ++d) {
             if (!status.dirty[d]) continue;
             confirm(std::string("Disk ") + char('A' + d) + " has unsaved changes",
                     "Quit and lose the changes? (Use File > Save Disk As to keep them.)", "Quit Anyway",
-                    [this] { running_ = false; });
+                    [this] { quitStep(1); });
             return;
         }
-        if (status.recordedUnsaved > 0) {
-            confirm(std::to_string(status.recordedUnsaved) + " recorded tape block(s) have not been saved",
-                    "Quit and lose them?", "Quit Anyway", [this] { running_ = false; });
+    }
+    if (step <= 1 && !hooks && status.recordedUnsaved > 0) {
+        confirm(std::to_string(status.recordedUnsaved) + " recorded tape block(s) have not been saved",
+                "Quit and lose them?", "Quit Anyway", [this] { quitStep(2); });
+        return;
+    }
+    if (std::string err = flushNesBattery(); !err.empty()) {
+        log("NES battery save: %s", err.c_str());
+        if (!hooks) {
+            confirm("The NES game could not be saved", err, "Quit Anyway", [this] { running_ = false; });
             return;
         }
     }

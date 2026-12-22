@@ -8,6 +8,5 @@
   {"id": "home-computer-monitor", "title": "Home Computer Monitor (1980s)", "width": 2048, "height": 1730, "opening": [224, 164, 1600, 1250]},
   {"id": "vga-monitor", "title": "Beige PC Monitor (1990s)", "width": 2048, "height": 1740, "opening": [204, 176, 1640, 1281]},
   {"id": "elektron-c380d", "title": "Електрон Ц-380Д (1980s)", "width": 2048, "height": 1392, "opening": [164, 166, 1316, 1028]},
-  {"id": "yunist-c401", "title": "Юність Ц-401, Red (1970s)", "width": 1800, "height": 1770, "opening": [196, 168, 1408, 1100]},
   {"id": "sony-pvm-1344q", "title": "Sony PVM-1344Q (1988)", "width": 1960, "height": 1850, "opening": [230, 186, 1500, 1172]}
 ]

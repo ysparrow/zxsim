@@ -23,7 +23,8 @@ bool AppPrefs::operator==(const AppPrefs& o) const {
            frameBlending == o.frameBlending && showStatus == o.showStatus && fastLoad == o.fastLoad &&
            fastSave == o.fastSave && autoTape == o.autoTape && autoLoadTape == o.autoLoadTape &&
            tapeSound == o.tapeSound && muted == o.muted && joystick == o.joystick && glare == o.glare &&
-           autoSaveOnQuit == o.autoSaveOnQuit;
+           autoSaveOnQuit == o.autoSaveOnQuit &&
+           skin == o.skin && swapControllers == o.swapControllers && nesControls == o.nesControls;
 }
 
 template <class T>
@@ -36,10 +37,14 @@ static void get(const json& j, const char* key, T& dst) {
 static std::string prefsPath() { return paths::prefDir() + "prefs.json"; }
 
 AppPrefs loadPrefs() {
-    AppPrefs p;
     paths::Bytes b;
-    if (!paths::readFile(prefsPath(), b)) return p;
-    json j = json::parse(b.begin(), b.end(), nullptr, false);
+    if (!paths::readFile(prefsPath(), b)) return {};
+    return prefsFromText(std::string(b.begin(), b.end()));
+}
+
+AppPrefs prefsFromText(const std::string& text) {
+    AppPrefs p;
+    json j = json::parse(text, nullptr, false);
     if (!j.is_object()) return p;
     get(j, "windowScale", p.windowScale);
     get(j, "aspectCorrection", p.aspectCorrection);
@@ -55,20 +60,29 @@ AppPrefs loadPrefs() {
     get(j, "joystick", js);
     if (js >= 0 && js <= 2) p.joystick = static_cast<JoystickMode>(js);
     get(j, "glare", p.glare);
+    get(j, "skin", p.skin);
     get(j, "autoSaveOnQuit", p.autoSaveOnQuit);
+    get(j, "swapControllers", p.swapControllers);
+    if (auto it = j.find("nesControls"); it != j.end()) p.nesControls = NesControls::fromJson(*it);
     if (p.windowScale < 1 || p.windowScale > 6) p.windowScale = 2;
     return p;
 }
 
-bool savePrefs(const AppPrefs& p) {
+std::string prefsToText(const AppPrefs& p) {
     json j = {{"windowScale", p.windowScale},       {"aspectCorrection", p.aspectCorrection},
               {"frameBlending", p.frameBlending},   {"showStatus", p.showStatus},
               {"fastLoad", p.fastLoad},             {"fastSave", p.fastSave},
               {"autoTape", p.autoTape},             {"autoLoadTape", p.autoLoadTape},
               {"tapeSound", p.tapeSound},           {"muted", p.muted},
               {"joystick", static_cast<int>(p.joystick)}, {"glare", p.glare},
-              {"autoSaveOnQuit", p.autoSaveOnQuit}};
-    std::string s = j.dump(2);
+              {"autoSaveOnQuit", p.autoSaveOnQuit},
+              {"swapControllers", p.swapControllers}, {"nesControls", p.nesControls.toJson()}};
+    if (!p.skin.empty()) j["skin"] = p.skin;
+    return j.dump(2, ' ', false, json::error_handler_t::replace);
+}
+
+bool savePrefs(const AppPrefs& p) {
+    const std::string s = prefsToText(p);
     return paths::writeFile(prefsPath(), s.data(), s.size());
 }
 

@@ -8,7 +8,7 @@
 #include <filesystem>
 #include <fstream>
 
-
+#include "nesmachine.h"
 #include "stb_image_write.h"
 #include "zxmachine.h"
 
@@ -20,22 +20,6 @@ namespace {
 
 fs::path toPath(const std::string& s) { return fs::u8path(s); }
 std::string fromPath(const fs::path& p) { return p.u8string(); }
-
-std::string lowerExt(const std::string& name) {
-    size_t i = name.find_last_of('.');
-    if (i == std::string::npos) return {};
-    std::string e = name.substr(i + 1);
-    for (char& c : e) c = (c >= 'A' && c <= 'Z') ? char(c + 32) : c;
-    return e;
-}
-
-// File extensions the app opens (strips "Exolon.tap.zip" down to "Exolon").
-bool knownExtension(const std::string& e) {
-    static const char* const k[] = {"tap", "tzx", "wav", "trd", "scl", "sna", "z80", "zxstate", "zip"};
-    for (const char* x : k)
-        if (e == x) return true;
-    return false;
-}
 
 // Number of UTF-8 code points in s[0, bytes).
 size_t prefixBytesForCodepoints(const std::string& s, size_t maxCp) {
@@ -59,7 +43,24 @@ std::string trim(const std::string& s, bool dots) {
     return s.substr(a, b - a);
 }
 
+const char* fallbackName(MachineKind m) { return m == MachineKind::Nes ? "NES" : "Spectrum"; }
+
 }  // namespace
+
+std::string fileExtension(const std::string& name) {
+    size_t i = name.find_last_of("./\\");
+    if (i == std::string::npos || name[i] != '.') return {};
+    std::string e = name.substr(i + 1);
+    for (char& c : e) c = (c >= 'A' && c <= 'Z') ? char(c + 32) : c;
+    return e;
+}
+
+bool isSupportedExtension(const std::string& e) {
+    static const char* const k[] = {"tap", "tzx", "wav", "trd", "scl", "sna", "z80", "zxstate", "zip", "nes", "nesstate"};
+    for (const char* x : k)
+        if (e == x) return true;
+    return false;
+}
 
 // ---------------------------------------------------------------------------------------------
 // StateCodec
@@ -83,12 +84,16 @@ Bytes png(const uint8_t* fb) {
     uint8_t pal[16][3];
     for (int i = 0; i < 16; ++i) plainRgb(i, pal[i][0], pal[i][1], pal[i][2]);
     for (size_t i = 0; i < size_t(w) * h; ++i) std::memcpy(&rgb[i * 3], pal[fb[i] & 15], 3);
+    return pngRgb(rgb.data(), w, h);
+}
+
+Bytes pngRgb(const uint8_t* rgb, int w, int h) {
     Bytes out;
     auto sink = [](void* ctx, void* data, int size) {
         auto* o = static_cast<Bytes*>(ctx);
         o->insert(o->end(), static_cast<uint8_t*>(data), static_cast<uint8_t*>(data) + size);
     };
-    if (!stbi_write_png_to_func(sink, &out, w, h, 3, rgb.data(), w * 3)) return {};
+    if (!stbi_write_png_to_func(sink, &out, w, h, 3, rgb, w * 3)) return {};
     return out;
 }
 
@@ -144,6 +149,31 @@ std::optional<StateSummary> summary(const Bytes& data) {
     return s;
 }
 
+std::optional<MachineKind> machineOfFile(const std::string& path) {
+    const std::string e = fileExtension(path);
+    if (e == kExtension) return MachineKind::Spectrum;
+    if (e == kNesExtension) return MachineKind::Nes;
+    return std::nullopt;
+}
+
+std::optional<StateSummary> nesSummary(const Bytes& data, std::string* error) {
+    NESStateInfo info{};
+    char err[256] = "";
+    if (!nes_state_read_info(data.data(), data.size(), &info, err, sizeof err)) {
+        if (error) *error = err[0] ? err : "This is not a NES saved state.";
+        return std::nullopt;
+    }
+    StateSummary s;
+    s.machine = MachineKind::Nes;
+    if (info.title) s.title.assign(info.title, info.title_len);
+    s.created = int64_t(info.created);
+    s.frames = info.frames;
+    s.romCRC = info.rom_crc32;
+    if (info.rom_name) s.romName.assign(info.rom_name, info.rom_name_len);
+    if (info.thumb_format == NES_THUMB_PNG && info.thumb) s.thumbnail.assign(info.thumb, info.thumb + info.thumb_len);
+    return s;
+}
+
 }  // namespace state
 
 // ---------------------------------------------------------------------------------------------
@@ -195,20 +225,32 @@ std::string StateStore::sanitize(const std::string& name) {
 std::string StateStore::programName(const std::string& fileName) {
     std::string s = fileName;
     for (;;) {
-        std::string ext = lowerExt(s);
-        if (ext.empty() || !knownExtension(ext)) break;
+        std::string ext = fileExtension(s);
+        if (ext.empty() || !isSupportedExtension(ext)) break;
         s.resize(s.size() - ext.size() - 1);
     }
     return s;
 }
 
-std::string StateStore::quickPath(const std::string& program) const {
-    return dir_ + "/" + sanitize(program.empty() ? "Spectrum" : program) + kQuickSuffix + "." + state::kExtension;
+std::string StateStore::quickPath(const std::string& program, MachineKind machine) const {
+    return dir_ + "/" + sanitize(program.empty() ? fallbackName(machine) : program) + kQuickSuffix + "." + state::extensionFor(machine);
 }
 
-std::string StateStore::autosavePath() const { return dir_ + "/" + kAutosaveName + "." + state::kExtension; }
+std::string StateStore::autosavePath(MachineKind machine) const {
+    return dir_ + "/" + kAutosaveName + "." + state::extensionFor(machine);
+}
 
-std::string StateStore::suggestedName(const std::string& program, int64_t when) const {
+std::optional<StateEntry> StateStore::newestAutosave() const {
+    // By file time: the header only has whole seconds, and both machines may be saved at one quit.
+    std::error_code ec1, ec2;
+    const std::string a = autosavePath(MachineKind::Spectrum), b = autosavePath(MachineKind::Nes);
+    const auto ta = fs::last_write_time(toPath(a), ec1), tb = fs::last_write_time(toPath(b), ec2);
+    auto ea = ec1 ? std::nullopt : entry(a), eb = ec2 ? std::nullopt : entry(b);
+    if (ea && eb) return ta > tb ? ea : eb;
+    return ea ? ea : eb;
+}
+
+std::string StateStore::suggestedName(const std::string& program, int64_t when, MachineKind machine) const {
     char buf[32];
     std::time_t t = std::time_t(when);
     std::tm tmv{};
@@ -218,7 +260,7 @@ std::string StateStore::suggestedName(const std::string& program, int64_t when) 
     localtime_r(&t, &tmv);
 #endif
     std::strftime(buf, sizeof buf, "%Y-%m-%d %H.%M.%S", &tmv);
-    return sanitize(program.empty() ? "Spectrum" : program) + " " + buf + "." + state::kExtension;
+    return sanitize(program.empty() ? fallbackName(machine) : program) + " " + buf + "." + state::extensionFor(machine);
 }
 
 StateEntry::Kind StateStore::kind(const std::string& path) {
@@ -241,7 +283,7 @@ std::optional<StateEntry> StateStore::entry(const std::string& path) const {
     std::ifstream f(toPath(path), std::ios::binary);
     if (!f) return std::nullopt;
     Bytes data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    auto s = state::summary(data);
+    auto s = state::machineOfFile(path) == MachineKind::Nes ? state::nesSummary(data) : state::summary(data);
     if (!s) return std::nullopt;
     StateEntry e;
     e.path = path;
@@ -265,7 +307,7 @@ static std::vector<std::string> listStateFiles(const std::string& dir) {
     for (fs::directory_iterator it(toPath(dir), ec), end; !ec && it != end; it.increment(ec)) {
         if (!it->is_regular_file(ec)) continue;
         std::string p = fromPath(it->path());
-        if (lowerExt(p) == state::kExtension) out.push_back(p);
+        if (state::machineOfFile(p)) out.push_back(p);
     }
     return out;
 }
@@ -280,21 +322,21 @@ std::vector<StateEntry> StateStore::entries() const {
     return out;
 }
 
-bool StateStore::hasQuickState() const {
+bool StateStore::hasQuickState(MachineKind machine) const {
     for (const auto& p : listStateFiles(dir_))
-        if (kind(p) == StateEntry::Kind::Quick) return true;
+        if (kind(p) == StateEntry::Kind::Quick && state::machineOfFile(p) == machine) return true;
     return false;
 }
 
-std::optional<StateEntry> StateStore::quickLoadTarget(const std::string& program) const {
+std::optional<StateEntry> StateStore::quickLoadTarget(const std::string& program, MachineKind machine) const {
     if (!program.empty()) {
-        std::string p = quickPath(program);
+        std::string p = quickPath(program, machine);
         std::error_code ec;
         if (fs::exists(toPath(p), ec))
             if (auto e = entry(p)) return e;
     }
     for (auto& e : entries())
-        if (e.kind == StateEntry::Kind::Quick) return std::move(e);
+        if (e.kind == StateEntry::Kind::Quick && e.summary.machine == machine) return std::move(e);
     return std::nullopt;
 }
 

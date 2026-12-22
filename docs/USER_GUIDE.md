@@ -186,7 +186,7 @@ Game controllers (MFi, Xbox, PlayStation) are mapped to the Kempston joystick: D
 
 ## NES / Famicom
 
-The Mac app also runs NES and Famicom games. (The Windows and Linux version does not.)
+ZXSim also runs NES and Famicom games. This section uses the Mac's keys and folders; [Windows and Linux](#windows-and-linux) lists what differs there.
 
 **Machine → ZX Spectrum 48K** and **Machine → NES / Famicom** choose the machine. The other one stays in memory, paused, with everything in it. Opening a file switches to the machine it belongs to. Without `48.rom`, the app can run the NES alone: it starts directly with a NES file, and otherwise offers **NES Only**. It asks for the ROM when you first choose the Spectrum.
 
@@ -270,7 +270,7 @@ The four presets are built in and read-only. To keep your own look, save it as a
 - **Blend Frames to Display Rate:** on 60/120/144 Hz screens, mixes the two latest 50 Hz frames by time. Motion is smoother and there is one frame of extra delay.
 
 ### Skins
-A skin draws a television or monitor around the picture. Choose one in **Display → Skin** or with the **Skin** popup in Display Settings; **None** gives the plain picture back. (Mac app only.)
+A skin draws a television or monitor around the picture. Choose one in **Display → Skin** or with the **Skin** popup in Display Settings; **None** gives the plain picture back.
 
 | Skin | Modelled on |
 |---|---|
@@ -283,7 +283,6 @@ A skin draws a television or monitor around the picture. Choose one in **Display
 | Home Computer Monitor (1980s) | the beige monitors sold with home computers |
 | Beige PC Monitor (1990s) | a 15-inch VGA monitor |
 | Електрон Ц-380Д (1980s) | the 51 cm colour set made in Lviv from 1984 |
-| Юність Ц-401, Red (1970s) | the 32 cm portable colour set made in Moscow from 1978, in red |
 | Sony PVM-1344Q (1988) | the 13-inch Trinitron professional video monitor |
 
 The skin works with every preset, Raw pixels included, and does not change the CRT values; choosing a built-in preset leaves it as it is. A display profile stores it. The Spectrum and the NES each remember their own. The picture keeps the size set by Window Size and the window grows around it, up to the size of the screen. In full screen the whole set is shown, so the picture is smaller than without a skin.
@@ -384,7 +383,7 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 
 ## Windows and Linux
 
-The Windows and Linux version (`ZXSim.exe`, `ZXSim`) is a separate front end with the same emulator, the same file formats and the same features as the Mac app: tapes, TR-DOS disks, save states, tape recording, display profiles, gamepads. Everything in this guide applies unless this section says otherwise. See [BUILDING.md](BUILDING.md#windows-and-linux-cmake) for how to build or install it.
+The Windows and Linux version (`ZXSim.exe`, `ZXSim`) is a separate front end with the same emulator, the same file formats and the same features as the Mac app: tapes, TR-DOS disks, save states, tape recording, NES / Famicom games, display profiles, skins, gamepads. Everything in this guide applies unless this section says otherwise. See [BUILDING.md](BUILDING.md#windows-and-linux-cmake) for how to build or install it.
 
 Start `ZXSim.exe` (double-click, or `ZXSim.exe file.tap`), or drag a file onto the window. The menu bar is part of the window (an ImGui bar, not a native menu): use it with the mouse, or press **F10** to hide and show it.
 
@@ -425,11 +424,15 @@ Shortcuts (also shown in the menus and in **Help → Keyboard Mapping**):
 | Ctrl+Alt+E | Export snapshot (.z80) |
 | Alt+F4 | Exit |
 
-Shortcuts are handled before the Spectrum sees the key. On layouts that use AltGr, Right Alt is SYMBOL SHIFT only; Ctrl+Alt shortcuts use the left Alt. The window releases all Spectrum keys when it loses focus.
+Shortcuts are handled before the emulated machine sees the key. On layouts that use AltGr, Right Alt is SYMBOL SHIFT only; Ctrl+Alt shortcuts use the left Alt. The window releases all Spectrum keys when it loses focus.
+
+#### NES keys
+
+The standard keys are the Mac's: arrows, X (A), Z (B), Enter (Start) and Right Shift (Select); Tab is warp speed. **Machine → NES Controls…** changes them for both players. Shift, Ctrl and Alt work as keys too, left and right separately. Tab, Esc, Caps Lock, F1–F12 and the Windows key cannot be used. F5 is the console's reset button; **Machine → Power Cycle** has no shortcut.
 
 ### Menus
 
-File (Open, Open Recent, Save/Load State, Save State As, States, Export Snapshot, Auto-Save on Quit, Eject Tape, Exit), Machine (Reset, Pause, Turbo, Mute, tape options, Type `LOAD ""` Now, Show Spectrum Keyboard, Joystick), Tape (Play/Stop, Rewind, Block List, recording items, Eject), Disks (Insert Disk A–D, Save Disk As, Eject, Load TR-DOS ROM), Display (presets, profiles, Window Size, Full Screen, Screen Glare, Aspect Correction, Blend Frames, Status Overlay, Show Menu Bar, Settings), Help. The items are the same as in the [Mac menu reference](#menu-reference), with the shortcuts above.
+File (Open, Open Recent, Save/Load State, Save State As, States, Export Snapshot, Auto-Save on Quit, Eject Tape, Exit), Machine (ZX Spectrum 48K, NES / Famicom, NES Region, NES Controls, Swap Controllers, Reset, Power Cycle, Pause, Turbo, Mute, tape options, Type `LOAD ""` Now, Show Spectrum Keyboard, Joystick), Tape (Play/Stop, Rewind, Block List, recording items, Eject), Disks (Insert Disk A–D, Save Disk As, Eject, Load TR-DOS ROM), Display (presets, profiles, Window Size, Full Screen, Skin, Screen Glare, Crop Overscan, Aspect Correction, Blend Frames, Status Overlay, Show Menu Bar, Settings), Help. The items are the same as in the [Mac menu reference](#menu-reference), with the shortcuts above.
 
 ### Where files are stored
 
@@ -438,12 +441,14 @@ Settings, states and ROMs you chose are in the per-user data folder: `%APPDATA%\
 | File | Content |
 |---|---|
 | `prefs.json` | preferences (the Mac's `app.prefs.v1`): fast load/save, joystick mode, mute, window scale, auto-save, and so on |
-| `crt.json` | the current CRT settings (`crt.settings.v1`) |
-| `profiles.json` | display profiles and the active one; the same format as the Mac's, and **Display → Manage Profiles** imports/exports the shared `.json` profile files |
+| `crt.json` | the current CRT settings of the Spectrum (`crt.settings.v1`) |
+| `nes-crt.json`, `nes-display.json` | the NES's CRT settings, and its skin, glare, aspect, blending and crop |
+| `profiles.json` | display profiles and the active one of each machine; the same format as the Mac's, and **Display → Manage Profiles** imports/exports the shared `.json` profile files |
 | `window.json` | window size, position and full-screen state |
 | `recent.json` | File → Open Recent |
-| `imgui.ini` | positions of the tool windows (Settings, States, Tape blocks, keyboard) |
-| `States\` | quick saves, auto-save and saved states (`.zxstate`, shared with the Mac); override with `ZXSIM_STATES_DIR` |
+| `imgui.ini` | positions of the tool windows (Settings, States, Tape blocks, keyboard, NES Controls) |
+| `States\` | quick saves, auto-save and saved states (`.zxstate`, `.nesstate`, shared with the Mac); override with `ZXSIM_STATES_DIR` |
+| `NES Saves\` | battery saves (`.sav`) and `rom-index.json`; override with `ZXSIM_NES_SAVES_DIR` |
 | `48.rom`, `trdos.rom` | ROMs copied here from a file dialog |
 
 ROM lookup (first match wins): `ZXSIM_ROM` (48K only) → the data folder → next to the program → `roms\` next to the program or in a parent folder of the program or current folder. The Windows zip contains `roms\48.rom`; put `trdos.rom` in `roms\` or in the data folder, or use **Disks → Load TR-DOS ROM…**.
@@ -454,5 +459,6 @@ ROM lookup (first match wins): `ZXSIM_ROM` (48K only) → the data folder → ne
 - The menu bar is inside the window and can be hidden; the Mac has the system menu bar.
 - Display uses OpenGL 3.3 instead of Metal. The CRT passes and presets are the same, but pictures are not pixel-identical to the Mac's. If the CRT shader cannot be compiled, the app falls back to raw pixels.
 - Window sizes 1×–6× are limited to the screen. VSync is always on.
-- Gamepads (SDL) work as Kempston with hot-plugging; D-pad or left stick, A/X for fire.
+- Gamepads (SDL) work as Kempston with hot-plugging; D-pad or left stick, A/X for fire. On the NES they are the controllers, in the order they were connected.
+- The name of the Електрон skin is Cyrillic. On a Linux system without a font that has those letters, the menu shows it in Latin letters.
 - On Windows, files can also be dropped on the exe or window; registering file types in Explorer is not done by the zip (use "Open with").

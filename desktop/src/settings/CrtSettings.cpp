@@ -34,6 +34,10 @@ const char* presetTitle(Preset p) {
     return "Custom";
 }
 
+const char* presetTitle(Preset p, MachineKind machine, bool palRegion) {
+    return p == Preset::Pal && machine == MachineKind::Nes && !palRegion ? "NTSC TV" : presetTitle(p);
+}
+
 bool presetFromKey(const std::string& s, Preset& out) {
     for (Preset p : {Preset::Raw, Preset::Sharp, Preset::Pal, Preset::Worn, Preset::Custom})
         if (s == presetKey(p)) { out = p; return true; }
@@ -58,6 +62,7 @@ const std::vector<CrtLimit>& crtLimits() {
         {"chromaBandwidthMHz", &CRTSettings::chromaBandwidthMHz, 0.3f, 4.0f},
         {"lumaBandwidthMHz", &CRTSettings::lumaBandwidthMHz, 1.5f, 7.0f},
         {"delayLine", &CRTSettings::delayLine, 0, 1},
+        {"dotCrawl", &CRTSettings::dotCrawl, 0, 1},
         {"saturation", &CRTSettings::saturation, 0, 1.6f},
         {"phosphorDecay", &CRTSettings::phosphorDecay, 0, 0.9f},
         {"scanlines", &CRTSettings::scanlines, 0, 1},
@@ -109,7 +114,30 @@ CRTSettings CRTSettings::sanitized() const {
     return s;
 }
 
-CRTSettings CRTSettings::make(Preset p) {
+// The NES presets. Its picture has 240 lines instead of 296 and wider dots, so scanlines are larger on
+// screen and are kept gentler; Pal is the television of the NES's region.
+static void adaptToNes(CRTSettings& s) {
+    switch (s.preset) {
+        case Preset::Raw:
+        case Preset::Custom: break;
+        case Preset::Sharp:
+            s.scanlines = 0.45f; s.beamMin = 0.34f; s.beamMax = 0.50f; s.hSpot = 0.28f;
+            s.brightness = 1.1f;
+            break;
+        case Preset::Pal:
+            s.lumaBandwidthMHz = 4.2f; s.chromaBandwidthMHz = 1.3f;
+            s.phosphorDecay = 0.30f; s.scanlines = 0.70f; s.beamMin = 0.31f; s.beamMax = 0.50f; s.hSpot = 0.32f;
+            s.bloom = 0.12f;
+            s.maskStrength = 0.22f; s.brightness = 1.12f;
+            break;
+        case Preset::Worn:
+            s.lumaBandwidthMHz = 3.0f; s.chromaBandwidthMHz = 0.9f; s.dotCrawl = 0.85f;
+            s.scanlines = 0.65f; s.beamMin = 0.36f; s.beamMax = 0.62f; s.hSpot = 0.48f; s.brightness = 1.12f;
+            break;
+    }
+}
+
+CRTSettings CRTSettings::make(Preset p, MachineKind machine) {
     CRTSettings s;
     s.preset = p;
     switch (p) {
@@ -135,6 +163,7 @@ CRTSettings CRTSettings::make(Preset p) {
             s.noise = 0.10f; s.jitter = 0.35f; s.hum = 0.18f; s.saturation = 0.92f;
             break;
     }
+    if (machine == MachineKind::Nes) adaptToNes(s);
     return s;
 }
 
@@ -179,19 +208,21 @@ CRTSettings crtFromJson(const json& j) {
     return s;
 }
 
-CRTSettings loadCrt(bool& found) {
+static std::string crtPath(MachineKind m) { return paths::prefDir() + (m == MachineKind::Nes ? "nes-crt.json" : "crt.json"); }
+
+CRTSettings loadCrt(bool& found, MachineKind machine) {
     found = false;
     paths::Bytes b;
-    if (!paths::readFile(paths::prefDir() + "crt.json", b)) return CRTSettings();
+    if (!paths::readFile(crtPath(machine), b)) return CRTSettings();
     json j = json::parse(b.begin(), b.end(), nullptr, false);
     if (!j.is_object()) return CRTSettings();
     found = true;
     return crtFromJson(j).sanitized();
 }
 
-bool saveCrt(const CRTSettings& s) {
+bool saveCrt(const CRTSettings& s, MachineKind machine) {
     std::string t = crtToJson(s).dump(2);
-    return paths::writeFile(paths::prefDir() + "crt.json", t.data(), t.size());
+    return paths::writeFile(crtPath(machine), t.data(), t.size());
 }
 
 }  // namespace zx

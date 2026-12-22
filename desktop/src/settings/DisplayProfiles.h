@@ -1,5 +1,5 @@
 // Display profiles (port of Sources/ZXSim/Settings/DisplayProfiles.swift): a named look = the
-// complete CRT settings + Screen Glare + Aspect Correction + Frame Blending. The library holds
+// complete CRT settings + Screen Glare + Aspect Correction + Frame Blending + Skin. The library holds
 // all the naming / "modified" rules; it has no UI or app dependencies so it can be unit-tested.
 #pragma once
 #include <string>
@@ -14,9 +14,10 @@ struct DisplayLook {
     bool glare = true;
     bool aspectCorrection = true;
     bool frameBlending = true;
+    std::string skin;   // see Skin.h; "": none; an id this version does not know is kept
 
     DisplayLook();
-    DisplayLook(const CRTSettings& c, bool glare, bool aspect, bool blend);
+    DisplayLook(const CRTSettings& c, bool glare, bool aspect, bool blend, const std::string& skin = "");
     void normalize();   // clamp to slider ranges, label "custom"
     bool matches(const DisplayLook& o) const;   // equality for the "modified" state
 };
@@ -51,7 +52,7 @@ public:
     };
 
     std::vector<DisplayProfile> profiles;
-    std::string activeId;        // "" = a built-in preset or custom settings
+    std::string activeId;        // the active machine's; "" = a built-in preset or custom settings
 
     static std::string normalize(const std::string& raw);   // trims whitespace
     static bool sameName(const std::string& a, const std::string& b);   // case-insensitive
@@ -72,13 +73,17 @@ public:
     void remove(const std::string& id);
 };
 
-// <pref dir>/profiles.json: {"profiles": [...], "activeProfile": "UUID"} (same content as the Mac's
-// UserDefaults keys display.profiles.v1 / display.activeProfile.v1).
-DisplayProfileLibrary loadProfiles();
-bool saveProfiles(const DisplayProfileLibrary& lib);
+// The library is shared by the machines; which profile is active is not.
+struct ActiveProfiles { std::string spectrum, nes; };
+
+// <pref dir>/profiles.json: {"profiles": [...], "activeProfile": "UUID", "activeProfileNES": "UUID"} (same
+// content as the Mac's UserDefaults keys display.profiles.v1 / display.activeProfile[.nes].v1).
+// Loading leaves lib.activeId empty.
+DisplayProfileLibrary loadProfiles(ActiveProfiles& active);
+bool saveProfiles(const DisplayProfileLibrary& lib, const ActiveProfiles& active);
 
 // JSON round trip of the library (used by the tests).
-std::string profilesToText(const DisplayProfileLibrary& lib);
-DisplayProfileLibrary profilesFromText(const std::string& text);
+std::string profilesToText(const DisplayProfileLibrary& lib, const ActiveProfiles& active);
+DisplayProfileLibrary profilesFromText(const std::string& text, ActiveProfiles& active);
 
 }  // namespace zx

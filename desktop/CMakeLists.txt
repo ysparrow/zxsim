@@ -22,7 +22,7 @@ endif()
 
 add_executable(ZXSim ${ZXSIM_WIN32} ${ZXSIM_SOURCES} ${ZXSIM_HEADERS})
 target_include_directories(ZXSim PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(ZXSim PRIVATE zx::zxmachine SDL3::SDL3 zx_imgui_backends nlohmann_json::nlohmann_json)
+target_link_libraries(ZXSim PRIVATE zx::zxmachine zx::nesmachine zx::zxarchive SDL3::SDL3 zx_imgui_backends nlohmann_json::nlohmann_json)
 zx_set_warnings(ZXSim)
 
 # Windows: icon + version info (.rc) and the manifest (PerMonitorV2 DPI, UTF-8 code page).
@@ -40,11 +40,19 @@ if(MSVC)
   target_compile_definitions(ZXSim PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
-# Shaders are loaded at run time from <exe dir>/shaders (editable without rebuilding).
+# Shaders and skins are loaded at run time from <exe dir>/shaders and <exe dir>/skins (editable without
+# rebuilding). The skins are the Mac app's. A change to any of these files links ZXSim again, so that they
+# are copied; the old skins are removed first, as one may have been deleted.
+file(GLOB ZX_APP_DATA CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl" "${PROJECT_SOURCE_DIR}/Sources/ZXSim/Resources/Skins/*")
+set_property(TARGET ZXSim APPEND PROPERTY LINK_DEPENDS ${ZX_APP_DATA})
 add_custom_command(TARGET ZXSim POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:ZXSim>/skins"
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_CURRENT_SOURCE_DIR}/shaders" "$<TARGET_FILE_DIR:ZXSim>/shaders"
-  COMMENT "Copying shaders")
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${PROJECT_SOURCE_DIR}/Sources/ZXSim/Resources/Skins" "$<TARGET_FILE_DIR:ZXSim>/skins"
+  COMMENT "Copying shaders and skins")
 
 # ---- save states (emu/StateCodec, ui/StatesWindow): PNG thumbnails through stb ------------------------
 if(NOT TARGET zx::stb)
@@ -52,17 +60,43 @@ if(NOT TARGET zx::stb)
 endif()
 target_link_libraries(ZXSim PRIVATE zx::stb)
 
-# Logic tests for the States folder / codec (port of StateStoreTests.swift); no SDL needed.
+# Logic tests of the front end (ports of Tests/ZXSimTests); no window or GL context needed.
 if(ZX_BUILD_TESTS)
   zx_fetch_doctest()
-  add_executable(state_store_tests
-    tests/state_store_tests.cpp src/emu/StateCodec.cpp src/platform/StbImpl.cpp ${PROJECT_SOURCE_DIR}/Tests/c/test_main.cpp)
-  target_include_directories(state_store_tests PRIVATE src)
-  target_link_libraries(state_store_tests PRIVATE zx::zxmachine zx::stb doctest::doctest)
-  target_compile_definitions(state_store_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
-  if(MSVC)
-    target_compile_options(state_store_tests PRIVATE /W3 /utf-8)
-  endif()
-  set_target_properties(state_store_tests PROPERTIES FOLDER tests)
-  add_test(NAME state_store_tests COMMAND state_store_tests)
+  function(zx_add_desktop_test name)
+    add_executable(${name} ${ARGN} src/emu/StateCodec.cpp src/platform/StbImpl.cpp ${PROJECT_SOURCE_DIR}/Tests/c/test_main.cpp)
+    target_include_directories(${name} PRIVATE src ${PROJECT_SOURCE_DIR}/Tests/c)
+    target_link_libraries(${name} PRIVATE zx::zxmachine zx::nesmachine zx::zxarchive zx::stb doctest::doctest)
+    target_compile_definitions(${name} PRIVATE _CRT_SECURE_NO_WARNINGS ZX_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    if(MSVC)
+      target_compile_options(${name} PRIVATE /W3 /utf-8 /bigobj)
+      target_compile_definitions(${name} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    endif()
+    set_target_properties(${name} PROPERTIES FOLDER tests)
+    add_test(NAME ${name} COMMAND ${name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  endfunction()
+
+  zx_add_desktop_test(state_store_tests tests/state_store_tests.cpp)   # no SDL either
+
+  # The emulation layer with both machines: battery saves, states, routing, switching.
+  zx_add_desktop_test(desktop_nes_tests tests/nes_tests.cpp
+    src/emu/EmuTypes.cpp src/emu/Emulator.cpp src/emu/FrameMailbox.cpp src/emu/NesCore.cpp src/emu/NesSaves.cpp
+    src/emu/NesSupport.cpp src/emu/SpectrumCore.cpp src/audio/AudioOut.cpp src/platform/Log.cpp)
+  # Input, settings, looks per machine, skins, the composite filter.
+  zx_add_desktop_test(desktop_settings_tests tests/settings_tests.cpp
+    src/emu/EmuTypes.cpp src/input/InputManager.cpp src/input/KeyMap.cpp src/input/NesControls.cpp
+    src/input/NesControlsEditor.cpp src/input/PadButtons.cpp src/settings/CrtSettings.cpp
+    src/settings/DisplayProfiles.cpp src/settings/MachineDisplay.cpp src/settings/Settings.cpp src/settings/Skin.cpp
+    src/video/FrameBlend.cpp src/video/NesComposite.cpp src/emu/NesSupport.cpp
+    src/platform/Log.cpp src/platform/Paths.cpp src/platform/Png.cpp)
+  # The renderer in a hidden window; the cases are skipped where there is no OpenGL 3.3.
+  zx_add_desktop_test(desktop_render_tests tests/render_tests.cpp
+    src/emu/FrameMailbox.cpp src/emu/NesSupport.cpp src/input/NesControls.cpp src/input/PadButtons.cpp
+    src/settings/CrtSettings.cpp src/settings/Settings.cpp src/settings/Skin.cpp
+    src/video/CrtPipeline.cpp src/video/FrameBlend.cpp src/video/GL.cpp src/video/GLUtil.cpp
+    src/video/NesComposite.cpp src/video/Palette.cpp src/video/Renderer.cpp
+    src/platform/Log.cpp src/platform/Paths.cpp src/platform/Png.cpp)
+  foreach(t desktop_nes_tests desktop_settings_tests desktop_render_tests)
+    target_link_libraries(${t} PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json)
+  endforeach()
 endif()

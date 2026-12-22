@@ -1,4 +1,5 @@
-// Display menu: presets, display profiles, Window Size, Full Screen, glare / aspect / blending,
+// Display menu: presets, display profiles, Window Size, Full Screen, skins,
+// glare / aspect / blending / overscan,
 // status overlay, Settings. Profile and preset logic lives in app/DisplayModel.cpp.
 #include <imgui.h>
 
@@ -15,7 +16,7 @@ void drawDisplayMenu(App& app) {
 
     // Built-in presets (read-only), then the user's profiles.
     for (Preset p : {Preset::Raw, Preset::Sharp, Preset::Pal, Preset::Worn})
-        if (ImGui::MenuItem(presetTitle(p), nullptr, !active && d.crt.preset == p)) d.selectBuiltIn(p);
+        if (ImGui::MenuItem(d.title(p), nullptr, !active && d.crt.preset == p)) d.selectBuiltIn(p);
     if (!d.lib.profiles.empty()) {
         ImGui::Separator();
         for (const DisplayProfile& p : d.lib.profiles) {
@@ -45,8 +46,18 @@ void drawDisplayMenu(App& app) {
     if (ImGui::MenuItem("Full Screen", shortcutText(Action::Fullscreen), app.fullscreen())) runAction(app, Action::Fullscreen);
     ImGui::Separator();
     bool changed = false;
+    if (ImGui::BeginMenu("Skin")) {
+        const Skin* current = findSkin(app.prefs.skin);
+        if (ImGui::MenuItem("None", nullptr, !current)) { app.prefs.skin.clear(); changed = true; }
+        ImGui::Separator();
+        for (const Skin& s : allSkins())
+            if (ImGui::MenuItem(skinTitle(s).c_str(), nullptr, current == &s)) { app.prefs.skin = s.id; changed = true; }
+        ImGui::EndMenu();
+    }
+    ImGui::Separator();
     changed |= ImGui::MenuItem("Screen Glare", nullptr, &app.prefs.glare);
-    changed |= ImGui::MenuItem("Aspect Correction", nullptr, &app.prefs.aspectCorrection);
+    if (ImGui::MenuItem("Crop Overscan (NES)", nullptr, app.nes() && d.cropsOverscan(), app.nes())) d.toggleCropOverscan();
+    changed |= ImGui::MenuItem(app.nes() ? "Aspect Correction (TV pixel shape)" : "Aspect Correction (PAL pixel shape)", nullptr, &app.prefs.aspectCorrection);
     changed |= ImGui::MenuItem("Blend Frames to Display Rate", nullptr, &app.prefs.frameBlending);
     changed |= ImGui::MenuItem("Show Status Overlay", nullptr, &app.prefs.showStatus);
     if (changed) app.commitPrefs();

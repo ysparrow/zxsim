@@ -13,6 +13,7 @@ static std::string withSep(std::string s) {
 
 std::string prefDir() {
     static std::string dir = [] {
+        if (std::string e = getEnv("ZXSIM_PREF_DIR"); !e.empty()) return withSep(e);
         char* p = SDL_GetPrefPath("", "ZXSim");
         std::string s = p ? p : "";
         SDL_free(p);
@@ -112,20 +113,25 @@ std::string storeRom(const std::string& name, const Bytes& data) {
     return {};
 }
 
-std::string findShaderDir() {
-    auto hasRaw = [](const std::string& d) { return fileExists(d + "/raw.glsl"); };
-    std::string d = exeDir() + "shaders";
-    if (hasRaw(d)) return d;
-    d = exeDir() + "../share/zxsim/shaders";
-    if (hasRaw(d)) return d;
+// A folder of resources, recognised by a file in it: next to the executable, in the installed layout, or
+// in the source tree (searched upwards).
+static std::string findDataDir(const std::string& name, const std::string& sourceDir, const std::string& marker) {
+    auto usable = [&](const std::string& d) { return fileExists(d + "/" + marker); };
+    std::string d = exeDir() + name;
+    if (usable(d)) return d;
+    d = exeDir() + "../share/zxsim/" + name;
+    if (usable(d)) return d;
     char* cwd = SDL_GetCurrentDirectory();
     std::string cwdS = cwd ? cwd : "";
     SDL_free(cwd);
     for (const std::string& start : {exeDir(), cwdS}) {
-        std::string c = searchUp(start, "desktop/shaders", hasRaw);
+        std::string c = searchUp(start, sourceDir, usable);
         if (!c.empty()) return c;
     }
     return {};
 }
+
+std::string findShaderDir() { return findDataDir("shaders", "desktop/shaders", "raw.glsl"); }
+std::string findSkinDir() { return withSep(findDataDir("skins", "Sources/ZXSim/Resources/Skins", "skins.json")); }
 
 }  // namespace zx::paths

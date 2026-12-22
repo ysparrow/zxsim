@@ -223,6 +223,8 @@ struct AppPrefs: Codable, Equatable, Sendable {
     /// Screen glare: bloom haze plus brightness-dependent beam widening
     /// (halation). Off gives clean edges around high-contrast objects.
     var glare = true
+    /// Id of the television drawn around the picture (see Skin); nil: none.
+    var skin: String?
     /// Save a state when quitting and offer to resume it at the next launch.
     var autoSaveOnQuit = false
     /// NES: exchange the two game controllers (player 1 and 2).
@@ -251,6 +253,7 @@ struct AppPrefs: Codable, Equatable, Sendable {
         muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? d.muted
         joystick = try c.decodeIfPresent(JoystickMode.self, forKey: .joystick) ?? d.joystick
         glare = try c.decodeIfPresent(Bool.self, forKey: .glare) ?? d.glare
+        skin = try c.decodeIfPresent(String.self, forKey: .skin)
         autoSaveOnQuit = try c.decodeIfPresent(Bool.self, forKey: .autoSaveOnQuit) ?? d.autoSaveOnQuit
         swapControllers = try c.decodeIfPresent(Bool.self, forKey: .swapControllers) ?? d.swapControllers
         if let v = try c.decodeIfPresent(NESControls.self, forKey: .nesControls) { nesControls = v }

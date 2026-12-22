@@ -17,6 +17,7 @@ final class SettingsPanel: NSObject {
     private var paletteRow: NSView!
     private var signalSection: NSTextField!
     private let presetPopup = NSPopUpButton()
+    private let skinPopup = NSPopUpButton()
     private let palettePopup = NSPopUpButton()
     private let maskPopup = NSPopUpButton()
     private let palCheck = NSButton(checkboxWithTitle: "PAL composite chroma model", target: nil, action: nil)
@@ -59,6 +60,13 @@ final class SettingsPanel: NSObject {
         profileButtons.orientation = .horizontal; profileButtons.spacing = 6
         for b in [saveButton, updateButton, revertButton, manageButton] { b.target = self; b.controlSize = .small; b.bezelStyle = .rounded; b.font = .systemFont(ofSize: 11) }
         stack.addArrangedSubview(profileButtons)
+
+        // A display option, not a CRT setting: presets leave it alone, profiles store it.
+        skinPopup.addItem(withTitle: "None")
+        for s in Skin.all { skinPopup.addItem(withTitle: s.title); skinPopup.lastItem?.representedObject = s.id }
+        skinPopup.target = self; skinPopup.action = #selector(skinChanged)
+        skinPopup.toolTip = "The television or monitor around the picture"
+        stack.addArrangedSubview(labeled("Skin", skinPopup))
 
         for p in PaletteKind.allCases { palettePopup.addItem(withTitle: p.title) }
         palettePopup.target = self; palettePopup.action = #selector(paletteChanged)
@@ -216,11 +224,13 @@ final class SettingsPanel: NSObject {
         let modified = lib.isModified(current: look)
         updateButton.isEnabled = modified
         revertButton.isEnabled = modified
+        skinPopup.selectItem(at: Skin.all.firstIndex { $0.id == model.prefs.skin }.map { $0 + 1 } ?? 0)
         manager?.reload()
     }
 
     /// Titles of the preset popup entries (separators excluded) and the selected one; used by tests.
     var popupTitles: [String] { presetPopup.itemArray.filter { !$0.isSeparatorItem }.map(\.title) }
+    var skinTitles: (all: [String], selected: String?) { (skinPopup.itemTitles, skinPopup.titleOfSelectedItem) }
     var selectedPopupTitle: String? { presetPopup.titleOfSelectedItem }
 
     @objc private func saveProfile() { model?.saveProfileAs() }
@@ -242,6 +252,7 @@ final class SettingsPanel: NSObject {
         }
         window.beginSheet(m.window)
     }
+    @objc private func skinChanged() { model?.prefs.skin = skinPopup.selectedItem?.representedObject as? String }
     @objc private func paletteChanged() { settings.palette = PaletteKind(rawValue: palettePopup.indexOfSelectedItem) ?? .ideal; markCustom() }
     @objc private func maskChanged() { settings.maskType = MaskType(rawValue: maskPopup.indexOfSelectedItem) ?? .none; markCustom() }
     @objc private func palToggled() { settings.palEnabled = palCheck.state == .on; markCustom() }

@@ -129,6 +129,7 @@ final class AppModel: NSObject, NSWindowDelegate {
             r.frameBlending = prefs.frameBlending
             r.glare = prefs.glare
             r.aspectCorrection = prefs.aspectCorrection
+            r.skin = Skin.find(prefs.skin)
             r.paletteProvider = { NESPalette.colours(region: $0.nesRegion) }
             logErr("renderer: \(r.shaderStatus), device \(r.device.name)")
         } else {
@@ -177,6 +178,7 @@ final class AppModel: NSObject, NSWindowDelegate {
             profileLibrary.activeID = nil; settings = CRTSettings.make(preset, for: lookMachine)
         }
         if let n = env["ZXSIM_SCALE"].flatMap(Int.init) { suppressPersist = true; prefs.windowScale = n }
+        if let k = env["ZXSIM_SKIN"] { suppressPersist = true; otherLook.skin = k; prefs.skin = k }
         if let g = env["ZXSIM_GLARE"] { forcedGlare = g != "0"; renderer?.glare = g != "0" }   // not persisted
         if env["ZXSIM_PRESS_KEY"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.emulator.send(.key(row: 0, bit: 1, pressed: true)) }
@@ -199,20 +201,28 @@ final class AppModel: NSObject, NSWindowDelegate {
         return (CGFloat(f.width), CGFloat(f.height - 2 * crop), CGFloat(f.pixelAspect))
     }
 
-    private var minContentSize: NSSize { NSSize(width: geometry.width, height: geometry.height) }
+    private var minContentSize: NSSize { framed(NSSize(width: geometry.width, height: geometry.height)) }
+
+    /// `picture`, or the size of the skin around it.
+    private func framed(_ picture: NSSize) -> NSSize {
+        guard let skin = Skin.find(prefs.skin) else { return picture }
+        let s = skin.frameSize(picture: SIMD2(Float(picture.width), Float(picture.height)))
+        return NSSize(width: CGFloat(s.x.rounded()), height: CGFloat(s.y.rounded()))
+    }
 
     func contentSize(scale: CGFloat) -> NSSize {
         let g = geometry
         let par: CGFloat = prefs.aspectCorrection ? g.pixelAspect : 1.0
-        return NSSize(width: (g.width * scale * par).rounded(), height: g.height * scale)
+        return framed(NSSize(width: (g.width * scale * par).rounded(), height: g.height * scale))
     }
 
-    /// Resizes the window when the machine or the shape of its picture changed.
+    /// Resizes the window when the machine, the shape of its picture or the skin changed.
     func updateGeometry() {
         updateRegion()
         renderer?.cropLines = [.nes: cropLines(.nes)]
         let g = geometry
-        let now = [g.width, g.height, g.pixelAspect, prefs.aspectCorrection ? 1 : 0]
+        let frame = contentSize(scale: 1)              // tells the skins apart
+        let now = [g.width, g.height, g.pixelAspect, prefs.aspectCorrection ? 1 : 0, frame.width, frame.height]
         guard now != shownGeometry, let window else { return }
         shownGeometry = now
         window.contentMinSize = minContentSize
@@ -248,6 +258,7 @@ final class AppModel: NSObject, NSWindowDelegate {
         renderer?.frameBlending = prefs.frameBlending
         renderer?.glare = prefs.glare
         renderer?.aspectCorrection = prefs.aspectCorrection
+        renderer?.skin = Skin.find(prefs.skin)
         guard emulator != nil else { return }
         if old?.swapControllers != prefs.swapControllers { input.swapControllers = prefs.swapControllers }
         if old?.nesControls != prefs.nesControls { input.nesControls = prefs.nesControls }
@@ -256,6 +267,7 @@ final class AppModel: NSObject, NSWindowDelegate {
         if old?.muted != prefs.muted { audio.setMuted(prefs.muted) }
         if old?.joystick != prefs.joystick { input.joystick = prefs.joystick }
         if old == nil || old?.windowScale != prefs.windowScale || old?.aspectCorrection != prefs.aspectCorrection { applyWindowScale() }
+        if let old, old.skin != prefs.skin { updateGeometry() }
     }
 
     func sendSpectrumPrefs(old: AppPrefs? = nil) {

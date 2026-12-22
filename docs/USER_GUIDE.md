@@ -230,7 +230,7 @@ Opposite directions pressed together are ignored, as a real D-pad cannot do that
 **Machine → NES Region** chooses NTSC, PAL or Dendy timing. **Auto** takes the region from the file: the NES 2.0 header, a tag in the name such as `(Europe)` or `(E)`, or the iNES TV bit, else NTSC. Your choice is remembered per game. Changing it restarts the game. The window follows the region's pixel shape (PAL pixels are wider).
 
 ### NES picture
-The NES has display settings of its own: its CRT sliders, preset or active profile, Screen Glare, Aspect Correction, Blend Frames and Crop Overscan are remembered separately from the Spectrum's, and switching machines switches them. Display profiles are shared.
+The NES has display settings of its own: its CRT sliders, preset or active profile, skin, Screen Glare, Aspect Correction, Blend Frames and Crop Overscan are remembered separately from the Spectrum's, and switching machines switches them. Display profiles are shared.
 
 With **Composite video signal** on (the default), ZXSim generates the console's actual video signal and decodes it as a television would, so you see what games were drawn for: colour fringes on fine detail, alternating columns that blend into new colours, and dot crawl along vertical edges (on NTSC it moves from frame to frame). Large areas of one colour have exactly the palette colour. PAL and Dendy are decoded as PAL, with the line-by-line phase switch and a delay line. With it off the console's colours are shown directly, as with an RGB modification.
 
@@ -269,6 +269,25 @@ The four presets are built in and read-only. To keep your own look, save it as a
 - **Aspect Correction:** shows the slightly wide pixels of a PAL TV (ratio 1.0546).
 - **Blend Frames to Display Rate:** on 60/120/144 Hz screens, mixes the two latest 50 Hz frames by time. Motion is smoother and there is one frame of extra delay.
 
+### Skins
+A skin draws a television or monitor around the picture. Choose one in **Display → Skin** or with the **Skin** popup in Display Settings; **None** gives the plain picture back. (Mac app only.)
+
+| Skin | Modelled on |
+|---|---|
+| Walnut Console TV (1970s) | a wooden set with two channel dials |
+| Orange Portable TV (1970s) | a plastic portable with a tuning scale |
+| Black Trinitron-Style TV (1990s) | a living-room aperture-grille set |
+| Silver Flat-Screen TV (2000s) | a late flat-tube set with side speakers |
+| Broadcast Studio Monitor | a rack-mounted studio monitor |
+| 8-Bit RGB Monitor (1980s) | the metal-cased RGB monitors of school computers |
+| Home Computer Monitor (1980s) | the beige monitors sold with home computers |
+| Beige PC Monitor (1990s) | a 15-inch VGA monitor |
+| Електрон Ц-380Д (1980s) | the 51 cm colour set made in Lviv from 1984 |
+| Юність Ц-401, Red (1970s) | the 32 cm portable colour set made in Moscow from 1978, in red |
+| Sony PVM-1344Q (1988) | the 13-inch Trinitron professional video monitor |
+
+The skin works with every preset, Raw pixels included, and does not change the CRT values; choosing a built-in preset leaves it as it is. A display profile stores it. The Spectrum and the NES each remember their own. The picture keeps the size set by Window Size and the window grows around it, up to the size of the screen. In full screen the whole set is shown, so the picture is smaller than without a skin.
+
 ### Display Settings (⌘, or Display → Settings…)
 Every effect has a slider. Moving one switches the preset to "Custom" (or marks the active profile as modified). The buttons under the Preset popup are **Save as Profile…**, **Update**, **Revert** and **Manage…** (see [Display profiles](#display-profiles)).
 
@@ -286,13 +305,13 @@ Every effect has a slider. Moving one switches the preset to "Custom" (or marks 
 ### Display profiles
 A profile is a named look that you keep. It appears next to the built-in presets in the Display menu and in the Preset popup of the Display Settings window.
 
-**What a profile stores:** every Display Settings value (palette, PAL signal, phosphor, beam, mask, glow, geometry, worn-TV faults, tone) plus the three display options that belong to the look: **Screen Glare**, **Aspect Correction** and **Blend Frames**. Window size, the status overlay and all machine, tape and joystick options are not part of a profile. Selecting a profile applies all of it, so Aspect Correction can change the window shape. Built-in presets only change the CRT values, never these options.
+**What a profile stores:** every Display Settings value (palette, PAL signal, phosphor, beam, mask, glow, geometry, worn-TV faults, tone) plus the display options that belong to the look: the **Skin**, **Screen Glare**, **Aspect Correction** and **Blend Frames**. Window size, the status overlay and all machine, tape and joystick options are not part of a profile. Selecting a profile applies all of it, so Aspect Correction and the skin can change the window shape. Built-in presets only change the CRT values, never these options.
 
 | To | Do this |
 |---|---|
 | Save the current look | **Display → Save as Profile…** or **Save as Profile…** in Display Settings. Enter a name. An empty name is refused, and so are names longer than 60 characters and the names of built-in presets. If a profile with that name exists, you can replace it. |
 | Use a profile | Choose it in the Display menu or the Preset popup. The active one has a checkmark. The first two profiles have the shortcuts ⌥⌘9 and ⌥⌘0. |
-| See changes | After you move a slider or change Glare, Aspect Correction or Blend Frames, the entry reads **My TV (modified)**. It goes back to **My TV** if you put everything back. The stored profile is not changed until you update it. |
+| See changes | After you move a slider or change the skin, Glare, Aspect Correction or Blend Frames, the entry reads **My TV (modified)**. It goes back to **My TV** if you put everything back. The stored profile is not changed until you update it. |
 | Keep the changes | **Update** (Display Settings) or **Display → Update Profile “My TV”** stores the current settings in the active profile. |
 | Discard the changes | **Revert** or **Display → Revert to Stored Profile** applies the stored profile again. |
 | Rename, delete, update another profile, import or export | **Manage Profiles…** (Display Settings or Display menu). It opens a sheet with a list. **Update from Current Settings** and **Export…** act on the selected profile. |
@@ -342,6 +361,7 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 | Display | Save as Profile…, Update Profile, Revert to Stored Profile, Manage Profiles… | |
 | Display | Window Size 1x–6x | ⌘1–⌘6 |
 | Display | Enter Full Screen | ⌃⌘F |
+| Display | Skin | |
 | Display | Screen Glare | ⌘G |
 | Display | Crop Overscan (NES), Aspect Correction, Blend Frames, Show Status Overlay | |
 | Help | Keyboard Mapping | ⌘? |
@@ -350,7 +370,7 @@ Emulation is paced by the audio output: about 50.08 frames per second, the real 
 
 - **Preferences and CRT settings:** UserDefaults for the app (the `app.prefs.v1` key and the CRT settings key `crt.settings.v1`).
 - **Display profiles:** UserDefaults, as JSON: `display.profiles.v1` (all profiles) and `display.activeProfile.v1` (the active one).
-- **NES display settings:** `nes.crt.settings.v1`, `nes.display.v1` (glare, aspect, blending, crop) and `display.activeProfile.nes.v1`.
+- **NES display settings:** `nes.crt.settings.v1`, `nes.display.v1` (skin, glare, aspect, blending, crop) and `display.activeProfile.nes.v1`.
 - **ROMs you choose in a dialog:** copied to `~/Library/Application Support/ZXSim/`.
 - **Disk images:** never written back to their original file; use Save Disk As.
 - **Saved states:** `~/Library/Application Support/ZXSim/States/` (quick saves, the auto-save, and whatever you save there with Save State As). The auto-save preference is in the app preferences with the others.

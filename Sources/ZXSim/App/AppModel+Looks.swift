@@ -5,7 +5,7 @@ extension AppModel {
     /// The live look, as it would be put aside.
     var liveLook: MachineDisplay {
         MachineDisplay(crt: settings, glare: prefs.glare, aspectCorrection: prefs.aspectCorrection,
-                       frameBlending: prefs.frameBlending, activeProfileID: profileLibrary.activeID,
+                       frameBlending: prefs.frameBlending, skin: prefs.skin, activeProfileID: profileLibrary.activeID,
                        cropOverscan: lookMachine == .nes ? cropOverscan : nil)
     }
 
@@ -21,6 +21,7 @@ extension AppModel {
         prefs.glare = incoming.glare
         prefs.aspectCorrection = incoming.aspectCorrection
         prefs.frameBlending = incoming.frameBlending
+        prefs.skin = incoming.skin
         settings = incoming.crt
         profileLibrary.activeID = profileLibrary.profile(id: incoming.activeProfileID)?.id
         swappingLook = false
@@ -29,6 +30,7 @@ extension AppModel {
         renderer?.glare = forcedGlare ?? prefs.glare
         renderer?.aspectCorrection = prefs.aspectCorrection
         renderer?.frameBlending = prefs.frameBlending
+        renderer?.skin = Skin.find(prefs.skin)
         settingsPanel?.set(settings)
         onProfilesChanged?()
     }

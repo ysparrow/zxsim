@@ -64,6 +64,10 @@ The expected MD5 is `0c42e3b9ab8dd91ea096f1d0c07c55e5`. If the app can't find `4
 
 `Sources/ZXSim/Resources/CRT.metal` is compiled at run time with `makeLibrary(source:)`, because SwiftPM does not compile `.metal` files. If compilation fails, the error is printed to stderr and the app falls back to the built-in raw-pixel shader. You can edit the shader and restart the app without rebuilding.
 
+## Skins
+
+The images are in the repository. To change or add one, edit `scripts/make-skins.swift` and run it (about half a minute): `xcrun swiftc -O scripts/make-skins.swift -o /tmp/make-skins && /tmp/make-skins`.
+
 ## Troubleshooting
 
 - **"needs the 16 KB ROM" dialog at start:** `roms/48.rom` was not found. Choose the file, or run from the repository folder.

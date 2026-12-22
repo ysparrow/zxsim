@@ -26,6 +26,9 @@ jobs:
       - name: Golden check
         shell: pwsh
         run: scripts/golden.ps1 -ZxRun out/build/windows-msvc/tools/zxrun-cli/Release/zxrun.exe
+      - name: NES golden check
+        shell: pwsh
+        run: scripts/golden.ps1 -Nes -ZxRun out/build/windows-msvc/tools/nesrun/Release/nesrun.exe
       - name: Package (zip)
         run: cpack --config out/build/windows-msvc/CPackConfig.cmake -C Release
       - uses: actions/upload-artifact@v4
@@ -56,6 +59,8 @@ jobs:
         run: ctest --preset linux-gcc-release
       - name: Golden check
         run: bash scripts/golden.sh out/build/linux-gcc/tools/zxrun-cli/Release/zxrun
+      - name: NES golden check
+        run: bash scripts/golden.sh --nes out/build/linux-gcc/tools/nesrun/Release/nesrun
       - name: Package (tar.gz)
         run: cpack --config out/build/linux-gcc/CPackConfig.cmake -C Release
       - uses: actions/upload-artifact@v4
@@ -75,6 +80,10 @@ jobs:
         run: |
           swift build -c release --product zxrun
           bash scripts/golden.sh .build/release/zxrun
+      - name: Swift nesrun golden check
+        run: |
+          swift build -c release --product nesrun
+          bash scripts/golden.sh --nes .build/release/nesrun
       - name: Cache FetchContent (SDL3, ImGui, json, doctest)
         uses: actions/cache@v4
         with:
@@ -86,4 +95,6 @@ jobs:
           cmake --build --preset macos-clang-release
           ctest --preset macos-clang-release
       - name: zxrun-cli golden check
-        run: bash scripts/golden.sh out/build/macos-clang/tools/zxrun-cli/Release/zxrun
+        run: |
+          bash scripts/golden.sh out/build/macos-clang/tools/zxrun-cli/Release/zxrun
+          bash scripts/golden.sh --nes out/build/macos-clang/tools/nesrun/Release/nesrun
